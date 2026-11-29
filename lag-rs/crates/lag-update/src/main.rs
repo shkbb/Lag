@@ -6,6 +6,11 @@
 //!
 //! `LagUpdate.exe --installer <setup.exe> --app <Lag.exe> --wait-pid <pid> [--mode dark|light|system|neon]
 //!   [--installing <text>] [--starting <text>] [--failed <text>] [--installer-args <args>]`
+//!
+//! When the install fails, the installer's own log is `Lag-Setup-<version>.log` and the reason is in
+//! `Lag-Setup-<version>.failed` next to the installer (%TEMP%). Lag sees that mark and does not try that version
+//! again at every start (a friend's 2.2.0 went round "did not install -> start -> install" without end,
+//! 2026-11-28); Settings > Check for updates tries again.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use slint::ComponentHandle;
@@ -149,13 +154,25 @@ fn main() {
         if let Some(pid) = a.wait_pid {
             wait_for_exit(pid, Duration::from_secs(15));
         }
-        let result = run_installer(&a.installer, &a.installer_args);
+        // the installer's own log next to it: why it failed is on disk afterwards
+        let log = a.installer.with_extension("log");
+        let params = if a.installer_args.to_ascii_uppercase().contains("/LOG") {
+            a.installer_args.clone()
+        } else {
+            format!("{} /LOG=\"{}\"", a.installer_args, log.display())
+        };
+        let result = run_installer(&a.installer, &params);
         let ok = matches!(result, Ok(0));
-        if !ok {
+        let mark = a.installer.with_extension("failed");
+        if ok {
+            let _ = std::fs::remove_file(&mark);
+        } else {
             let why = match &result {
-                Ok(code) => format!("exit code {code}"),
-                Err(e) => e.clone(),
+                Ok(code) => format!("the installer ended with exit code {code}"),
+                Err(e) => format!("the installer did not start: {e}"),
             };
+            // Lag reads it at its next start: that version is not tried again automatically
+            let _ = std::fs::write(&mark, format!("{why}\ninstaller log: {}\n", log.display()));
             eprintln!("LagUpdate: installer failed: {why}");
         }
         let text = if ok { a.starting.clone() } else { a.failed.clone() };
