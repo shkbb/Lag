@@ -294,6 +294,19 @@ fn installer_version(name: &str) -> Option<Version> {
     Version::parse(n.strip_prefix("lag-setup-")?.strip_suffix(".exe")?)
 }
 
+/// The mark LagUpdate.exe leaves next to an installer that did not install (the reason in it).
+fn failed_mark(installer: &Path) -> std::path::PathBuf {
+    installer.with_extension("failed")
+}
+
+/// Why `installer` did not install before, if it did not: that version is not installed again by itself (a
+/// friend's 2.2.0 went round "did not install -> start Lag -> install again" without end, 2026-11-28). Settings >
+/// Check for updates tries again.
+fn failed_before(installer: &Path) -> Option<String> {
+    let why = std::fs::read_to_string(failed_mark(installer)).ok()?;
+    Some(why.lines().next().unwrap_or("").trim().to_owned())
+}
+
 /// Downloads the installer of `update` (into `.part`, renamed once complete, so a broken download is never
 /// installed); a complete one from before is used as it is. `progress(done, total)` on this thread.
 pub fn fetch(update: &UpdateInfo, progress: &mut dyn FnMut(u64, Option<u64>)) -> Result<std::path::PathBuf, String> {
@@ -330,6 +343,13 @@ pub fn cached_update() -> Option<(Version, std::path::PathBuf)> {
         .flatten()
         .filter_map(|e| Some((installer_version(&e.file_name().to_string_lossy())?, e.path())))
         .filter(|(v, p)| *v > current && std::fs::metadata(p).is_ok_and(|m| m.len() > 0))
+        .filter(|(v, p)| match failed_before(p) {
+            Some(why) => {
+                log::warn!("[AppUpdate] {} did not install before ({why}): not tried again at start", v.short());
+                false
+            }
+            None => true,
+        })
         .max_by_key(|(v, _)| *v)
 }
 
@@ -344,6 +364,10 @@ fn remove_old_installers() {
             true
         } else if name.starts_with("lag-setup-") && name.ends_with(".exe") {
             installer_version(&name).is_none_or(|v| current.is_none_or(|c| v <= c))
+        } else if name.starts_with("lag-setup-") && (name.ends_with(".failed") || name.ends_with(".log")) {
+            // the mark / log of an install that is behind this Lag
+            let stem = name.rsplit_once('.').map_or(name.as_str(), |(s, _)| s);
+            installer_version(&format!("{stem}.exe")).is_none_or(|v| current.is_none_or(|c| v <= c))
         } else {
             false
         };
@@ -458,6 +482,14 @@ pub fn startup_check(events: impl Fn(Startup) + Send + 'static) -> bool {
         remove_old_installers();
         let kind = detect_install();
         match (current_version(), lookup()) {
+            (Some(_), Some(latest)) if failed_before(&installer_path(latest.version)).is_some() => {
+                let why = failed_before(&installer_path(latest.version)).unwrap_or_default();
+                log::warn!(
+                    "[AppUpdate] {} did not install before ({why}): not tried again at start (Settings > Check for updates tries again)",
+                    latest.version.short()
+                );
+                events(Startup::Nothing);
+            }
             (Some(current), Some(latest)) if update_wanted(kind, current, latest.version) => {
                 events(Startup::Found(latest.version));
                 let mut last = -1i32;
@@ -498,7 +530,7 @@ pub fn background_fetch() {
         remove_old_installers();
         let kind = detect_install();
         if let (Some(current), Some(latest)) = (current_version(), lookup()) {
-            if update_wanted(kind, current, latest.version) {
+            if update_wanted(kind, current, latest.version) && failed_before(&installer_path(latest.version)).is_none() {
                 match fetch(&latest, &mut |_, _| {}) {
                     Ok(_) => log::info!("[AppUpdate] {} is downloaded: it installs at the next start", latest.version.short()),
                     Err(e) => log::info!("[AppUpdate] background download failed: {e}"),
@@ -533,6 +565,8 @@ pub fn manual_check(mode: String, status: impl Fn(String) + Send + Clone + 'stat
         let kind = detect_install();
         let outcome = match (current_version(), get_latest()) {
             (Some(current), Some(latest)) if update_wanted(kind, current, latest.version) => {
+                // asked for: a version that failed before is tried again
+                let _ = std::fs::remove_file(failed_mark(&installer_path(latest.version)));
                 let mut last = -1i64;
                 let result = fetch(&latest, &mut |done, total| {
                     let pct = total.map_or(-1, |t| (done * 100 / t.max(1)) as i64);
@@ -589,6 +623,21 @@ mod tests {
         assert!(update_wanted(InstallKind::LegacyVelopack, a, a));
         assert!(!update_wanted(InstallKind::LegacyVelopack, b, a));
         assert!(!update_wanted(InstallKind::DevOrPortable, a, b));
+    }
+    #[test]
+    fn a_failed_install_is_remembered() {
+        let dir = std::env::temp_dir().join(format!("lag-update-mark-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let installer = dir.join("Lag-Setup-9.9.9.exe");
+        std::fs::write(&installer, b"x").unwrap();
+        assert!(failed_before(&installer).is_none());
+        // what LagUpdate.exe writes when the installer fails
+        std::fs::write(failed_mark(&installer), "the installer ended with exit code 5
+installer log: x.log
+").unwrap();
+        assert_eq!(failed_before(&installer).as_deref(), Some("the installer ended with exit code 5"));
+        assert_eq!(failed_mark(&installer).file_name().unwrap(), "Lag-Setup-9.9.9.failed");
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn release_fixtures() {
