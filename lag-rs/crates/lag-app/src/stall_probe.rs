@@ -18,6 +18,17 @@ struct Seen {
     stacks: HashMap<Vec<String>, usize>,
     /// how long each stall lasted, ms
     stalls: Vec<u64>,
+    /// every stack taken while profiling (`profile(true)`), leaf first
+    profile: Vec<Vec<String>>,
+}
+
+/// While true, the watcher takes the UI thread's stack every millisecond (not only in stalls): where every
+/// millisecond of a frame goes (owner, 2026-12-04: "плавність рівня гортання сторінки ютубу").
+static PROFILING: AtomicBool = AtomicBool::new(false);
+
+/// Starts / stops the every-millisecond profile.
+pub fn profile(on: bool) {
+    PROFILING.store(on, Ordering::Relaxed);
 }
 
 pub struct Probe {
@@ -48,6 +59,13 @@ pub fn start() -> Option<Probe> {
         .spawn(move || {
             let mut stall_from: Option<u64> = None;
             while !flag.load(Ordering::Relaxed) {
+                if PROFILING.load(Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(1));
+                    if let Some(stack) = unsafe { sample(windows::Win32::Foundation::HANDLE(thread as *mut _)) } {
+                        s.lock().unwrap().profile.push(stack);
+                    }
+                    continue;
+                }
                 std::thread::sleep(Duration::from_millis(15));
                 let now = origin.elapsed().as_millis() as u64;
                 let last = b.load(Ordering::Relaxed);
@@ -68,11 +86,20 @@ pub fn start() -> Option<Probe> {
     Some(Probe { beat, stop, seen, _timer: timer })
 }
 
-/// Prints what the watcher saw (and stops it).
-pub fn report(p: &Probe) {
+/// Prints what the watcher saw (and stops it); the profile, if one was taken, goes to `dir/profile.txt` (one
+/// sample a line, frames leaf first, `;`-separated), for tools/profile.py to name and count.
+pub fn report(p: &Probe, dir: &str) {
     p.stop.store(true, Ordering::Relaxed);
     let _ = &p.beat;
     let seen = p.seen.lock().unwrap();
+    if !seen.profile.is_empty() {
+        let text: String = seen.profile.iter().map(|st| st.join(";") + "\n").collect();
+        let file = std::path::Path::new(dir).join("profile.txt");
+        match std::fs::write(&file, text) {
+            Ok(()) => println!("profile: {} samples -> {}", seen.profile.len(), file.display()),
+            Err(e) => println!("profile: not written: {e}"),
+        }
+    }
     let mut stalls = seen.stalls.clone();
     stalls.sort_unstable();
     println!(
@@ -104,7 +131,7 @@ unsafe fn sample(thread: windows::Win32::Foundation::HANDLE) -> Option<Vec<Strin
     let got = GetThreadContext(thread, &mut ctx);
     let mut pcs = Vec::new();
     if got.is_ok() {
-        for _ in 0..40 {
+        for _ in 0..64 {
             if ctx.Rip == 0 {
                 break;
             }

@@ -1281,13 +1281,22 @@ impl<'a, R: femtovg::Renderer + TextureImporter> GLItemRenderer<'a, R> {
                     )
                 })
                 .or_else(|| {
-                    Texture::new_from_image(
+                    // LAG PATCH: a pixel-buffer image (a clip thumbnail) is uploaded once and shared
+                    let key = super::images::buffer_key(image_inner, image_rendering, tiling);
+                    if let Some(found) = key.and_then(|k| self.texture_cache.borrow().buffer_texture(&k)) {
+                        return Some(found);
+                    }
+                    let texture = Texture::new_from_image(
                         image_inner,
                         &self.canvas,
                         target_size_for_scalable_source,
                         image_rendering,
                         tiling,
-                    )
+                    )?;
+                    if let Some(k) = key {
+                        self.texture_cache.borrow_mut().add_buffer_texture(k, texture.clone(), image_inner.clone());
+                    }
+                    Some(texture)
                 })
                 .map(ItemGraphicsCacheEntry::Texture)
                 .map(|cache_entry| {
