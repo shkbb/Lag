@@ -363,12 +363,17 @@ pub struct TextureCache<R: femtovg::Renderer + TextureImporter>(
     HashMap<TextureCacheKey, Rc<Texture<R>>>,
     /// LAG PATCH: colorized copies, shared by every element that draws the same image in the same colour
     HashMap<ColorizedKey, Rc<Texture<R>>>,
-    /// LAG PATCH: pixel-buffer images (clip thumbnails) uploaded once, with the image they came from
-    HashMap<BufferKey, (Rc<Texture<R>>, ImageInner)>,
+    /// LAG PATCH: pixel-buffer images (clip thumbnails) uploaded once, with the image they came from, its size in
+    /// bytes and when it was last asked for
+    HashMap<BufferKey, (Rc<Texture<R>>, ImageInner, usize, u64)>,
+    /// LAG PATCH: a counter for the "last asked for" above
+    std::cell::Cell<u64>,
 );
 
-/// LAG PATCH: buffer textures kept although no element draws them (scrolling back finds them uploaded)
-const BUFFERS_KEPT: usize = 256;
+/// LAG PATCH: bytes of buffer textures kept although no element draws them (scrolling back finds them uploaded)
+const BUFFERS_KEPT_BYTES: usize = 96 << 20;
+/// LAG PATCH: a buffer image larger than this is not kept (a theme's video frame: a new one every frame)
+const BUFFER_MAX_BYTES: usize = 4 << 20;
 
 /// LAG PATCH (lag-rs/vendor/README.md): (source texture, colour as ARGB, image flags). An image with `colorize`
 /// (every tinted icon) got a colorized texture of its own per element, made through an offscreen framebuffer;
@@ -382,7 +387,7 @@ const COLORIZED_MAX: usize = 512;
 
 impl<R: femtovg::Renderer + TextureImporter> Default for TextureCache<R> {
     fn default() -> Self {
-        Self(Default::default(), Default::default(), Default::default())
+        Self(Default::default(), Default::default(), Default::default(), Default::default())
     }
 }
 
@@ -422,17 +427,38 @@ impl<R: femtovg::Renderer + TextureImporter> TextureCache<R> {
     }
 
     /// LAG PATCH: the texture of a pixel-buffer image, if it was uploaded.
-    pub(crate) fn buffer_texture(&self, key: &BufferKey) -> Option<Rc<Texture<R>>> {
-        self.2.get(key).map(|(t, _)| t.clone())
+    pub(crate) fn buffer_texture(&mut self, key: &BufferKey) -> Option<Rc<Texture<R>>> {
+        let stamp = self.3.get() + 1;
+        self.3.set(stamp);
+        self.2.get_mut(key).map(|e| {
+            e.3 = stamp;
+            e.0.clone()
+        })
     }
 
     /// LAG PATCH: remembers an uploaded pixel-buffer image (keeping the image, so its buffer address stays its own).
+    /// Unused ones past `BUFFERS_KEPT_BYTES` go, the least recently asked for first.
     pub(crate) fn add_buffer_texture(&mut self, key: BufferKey, texture: Rc<Texture<R>>, image: ImageInner) {
-        if self.2.len() >= BUFFERS_KEPT {
-            self.2.retain(|_, (t, _)| Rc::strong_count(t) > 1);
+        let bytes = key.1 as usize * key.2 as usize * 4;
+        if bytes > BUFFER_MAX_BYTES {
+            return;
         }
-        if self.2.len() < BUFFERS_KEPT * 2 {
-            self.2.insert(key, (texture, image));
+        let stamp = self.3.get() + 1;
+        self.3.set(stamp);
+        self.2.insert(key, (texture, image, bytes, stamp));
+        let unused: usize = self.2.values().filter(|e| Rc::strong_count(&e.0) == 1).map(|e| e.2).sum();
+        if unused > BUFFERS_KEPT_BYTES {
+            let mut old: Vec<(u64, BufferKey, usize)> =
+                self.2.iter().filter(|(_, e)| Rc::strong_count(&e.0) == 1).map(|(k, e)| (e.3, *k, e.2)).collect();
+            old.sort_by_key(|o| o.0);
+            let mut over = unused - BUFFERS_KEPT_BYTES;
+            for (_, k, b) in old {
+                if over == 0 {
+                    break;
+                }
+                self.2.remove(&k);
+                over = over.saturating_sub(b);
+            }
         }
     }
 
