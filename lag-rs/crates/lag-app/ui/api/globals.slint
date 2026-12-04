@@ -108,6 +108,8 @@ export global LibraryVM {
     in property <[GameChipData]> game-chips: [];
     in property <[string]> hotkey-parts: [];
     in property <float> total-content-height: 0;
+    // the rows near the view: place each by its own `y` (they are reused while scrolling and are NOT in top-to-bottom
+    // order; a spare row waits far above with height 0)
     in property <[LibraryRowData]> visible-rows: [];
     // a cloud is connected: the cloud actions are offered
     in property <bool> cloud-connected: false;
