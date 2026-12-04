@@ -250,6 +250,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                     // femtovg's clear_rect() will merely schedule a clear call, so flush right away to make it immediate.
 
                     let commands = femtovg_canvas.flush_to_output(surface.render_output());
+                    images::pool_frame_done(); // LAG PATCH
                     self.graphics_backend.submit_commands(commands);
 
                     femtovg_canvas.set_size(width.get(), height.get(), scale);
@@ -319,6 +320,7 @@ impl<B: GraphicsBackend> FemtoVGRenderer<B> {
                 }
 
                 let commands = canvas.borrow_mut().flush_to_output(surface.render_output());
+                images::pool_frame_done(); // LAG PATCH
                 self.graphics_backend.submit_commands(commands);
 
                 // Delete any images and layer images (and their FBOs) before making the context not current anymore, to

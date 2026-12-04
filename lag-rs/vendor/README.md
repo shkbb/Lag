@@ -20,14 +20,21 @@ or drop the patch if upstream exposes an equivalent.
 ## i-slint-renderer-femtovg 1.18.1
 
 An unmodified copy of `i-slint-renderer-femtovg` 1.18.1 from crates.io (same licence as above, see `LICENSES/`),
-with ONE addition marked `LAG PATCH` (images.rs, itemrenderer.rs):
+with additions marked `LAG PATCH` (images.rs, itemrenderer.rs, lib.rs). All three stop the renderer from creating
+OpenGL objects in the middle of a frame, where the NVIDIA driver waits for the GPU each time:
 
-- `TextureCache` keeps colorized copies by (source texture, colour, image flags): an image with `colorize` (every
-  tinted `MaterialIcon`) is colorized once per window and shared, instead of once per element.
+- `TextureCache` keeps colorized copies by (source texture, colour, image flags): a tinted image (every tinted
+  `MaterialIcon`) is colorized once per window and shared, not once per element.
+- `TextureCache` keeps pixel-buffer images (clip thumbnails: no cache key of their own) by buffer address, size
+  and how they are drawn, together with the image (so the address stays theirs); up to 256 unused stay uploaded.
+- empty GPU textures (layers: a clip with rounded corners, an opacity layer, a shadow) go to a pool when dropped,
+  per canvas and size, and are handed out again after the frame that returned them was flushed; femtovg keeps the
+  framebuffer of a live image, so no framebuffer / renderbuffer is created again.
 
-Why: colorizing renders the image into a new texture through its own framebuffer. Every element did that, so
-scrolling a list (new cards, each with a few tinted icons) created ~640 tiny framebuffers in a few seconds of
-scrolling the library (owner, 2026-11-27: "листається наче слайдшоу"; measured with `--gpu-check`'s stall probe).
+Why (owner, 2026-11-27 / 12-04: "листається наче слайдшоу", "плавність рівня ютубу"): the `--gpu-check` profile
+(`tools/profile.py`) put ~50% of the UI thread while scrolling the library in the driver, creating framebuffers,
+renderbuffers and textures for every new card. After the patches: 124-129 fps (was 37-45), drawing 2-3 ms a frame
+(was 13-20), the UI thread idle half the time.
 
-When upgrading Slint: copy the new version here and re-apply the `LAG PATCH` blocks, or drop the patch if upstream
-shares colorized images itself.
+When upgrading Slint: copy the new version here and re-apply the `LAG PATCH` blocks, or drop a patch if upstream
+does the same itself.

@@ -2,7 +2,7 @@
 
 use super::{clip::*, cloud, filter::*, grouping::*, layout::*, scan::*, storage::*, thumbnails::*};
 use crate::app_ctx::AppCtx;
-use crate::{GameChipData, LibraryCardData, LibraryRowData, LibraryVM};
+use crate::{GameChipData, LibraryCardData, LibraryVM};
 use chrono::Local;
 use lag_core::metadata::ClipMetadataStore;
 use crate::ComponentHandle;
@@ -67,9 +67,12 @@ pub(super) struct LibraryState {
     pub(super) viewport_h: f32,
     pub(super) cols: usize,
 
-    pub(super) visible_rows_model: Rc<VecModel<LibraryRowData>>,
+    /// `LibraryVM.visible-rows`: row SLOTS, reused while scrolling (see `Slot`)
+    pub(super) visible_rows_model: Rc<VecModel<slint_interpreter::Value>>,
+    pub(super) slots: Vec<Slot>,
+    /// virtual row -> the slot showing it
+    pub(super) vrow_slot: HashMap<usize, usize>,
     pub(super) visible_window: (usize, usize),
-    pub(super) visible_card_models: HashMap<usize, Rc<VecModel<LibraryCardData>>>,
     pub(super) clip_to_visible_pos: HashMap<usize, (usize, usize)>,
 
     /// The cloud's view of the library (services/cloud keeps it current).
@@ -84,7 +87,16 @@ impl LibraryState {
     pub(super) fn new(ui: &crate::AppWindow, ctx: Rc<AppCtx>) -> Self {
         let thumb_cache_dir = default_thumbnail_cache_dir().unwrap_or_else(|| PathBuf::from("Lag").join("thumbnails"));
         let visible_rows_model = Rc::new(VecModel::default());
-        ui.global::<LibraryVM>().set_visible_rows(ModelRc::from(visible_rows_model.clone()));
+        // straight into the interpreted UI (not through the twin, whose conversion makes a new wrapper of a row's
+        // cards at every update: the cards would be made again instead of reused)
+        {
+            use crate::ui_twin::rt::TwinComponent;
+            let _ = ui.instance().set_global_property(
+                "LibraryVM",
+                "visible-rows",
+                slint_interpreter::Value::Model(ModelRc::from(visible_rows_model.clone())),
+            );
+        }
 
         Self {
             registry_id: 0,
@@ -109,8 +121,9 @@ impl LibraryState {
             viewport_h: 700.0,
             cols: columns_for_viewport(1200.0),
             visible_rows_model,
+            slots: Vec::new(),
+            vrow_slot: HashMap::new(),
             visible_window: (0, 0),
-            visible_card_models: HashMap::new(),
             clip_to_visible_pos: HashMap::new(),
             cloud: Default::default(),
             deleting: Default::default(),
@@ -200,33 +213,35 @@ impl LibraryState {
         changed
     }
 
-    pub(super) fn build_slint_row(&mut self, vrow_idx: usize) -> LibraryRowData {
+    /// Puts virtual row `vrow_idx` into `slot`: the slot's cards are updated in place (the card components stay),
+    /// then the row itself (y, height, header texts) with the same cards model.
+    fn fill_slot(&mut self, slot: usize, vrow_idx: usize) {
         let row = &self.virtual_rows[vrow_idx];
+        let (y, height) = (row.y, row.height);
+        let mut header = (SharedString::default(), SharedString::default(), SharedString::default());
         match &row.kind {
-            VirtualRowKind::Header { label, sub, count } => LibraryRowData {
-                kind: 0,
-                y: row.y,
-                height: row.height,
-                header_label: SharedString::from(label.as_str()),
-                header_sub: SharedString::from(sub.as_str()),
-                header_count: SharedString::from(count.as_str()),
-                cards: ModelRc::default(),
-            },
+            VirtualRowKind::Header { label, sub, count } => {
+                header = (label.as_str().into(), sub.as_str().into(), count.as_str().into());
+            }
             VirtualRowKind::Cards { clip_indices } => {
-                let cards_vec: Vec<LibraryCardData> = clip_indices.iter().map(|&idx| self.to_card_data(idx)).collect();
-                let cards_model = Rc::new(VecModel::from(cards_vec));
-                self.visible_card_models.insert(vrow_idx, cards_model.clone());
-                LibraryRowData {
-                    kind: 1,
-                    y: row.y,
-                    height: row.height,
-                    header_label: SharedString::default(),
-                    header_sub: SharedString::default(),
-                    header_count: SharedString::default(),
-                    cards: ModelRc::from(cards_model),
+                let values: Vec<slint_interpreter::Value> =
+                    clip_indices.iter().map(|&idx| crate::ui_twin::rt::to_value(self.to_card_data(idx))).collect();
+                let cards = &self.slots[slot].cards;
+                for (i, v) in values.iter().enumerate() {
+                    if i < cards.row_count() {
+                        cards.set_row_data(i, v.clone());
+                    } else {
+                        cards.push(v.clone());
+                    }
+                }
+                while cards.row_count() > values.len() {
+                    cards.remove(cards.row_count() - 1);
                 }
             }
         }
+        self.slots[slot].vrow = Some(vrow_idx);
+        let value = self.slots[slot].row_value(y, height, header);
+        self.visible_rows_model.set_row_data(slot, value);
     }
 
     pub(super) fn rebuild_clip_to_visible_pos(&mut self) {
@@ -243,47 +258,55 @@ impl LibraryState {
         }
     }
 
+    /// Shows virtual rows `visible_row_range` in row slots. A slot whose row scrolled out gets a row that scrolled
+    /// in (of the same kind: a day header or a row of cards), so scrolling makes no new components: only data
+    /// changes (owner, 2026-12-04: "плавність рівня гортання сторінки ютубу"; making a row of four cards in the
+    /// interpreter was what the frames over 6 ms still spent their time on). Slots with no row wait off screen.
     pub(super) fn sync_visible_window(&mut self, force_rebuild: bool) {
         let (new_first, new_last) = visible_row_range(&self.virtual_rows, self.scroll_y, self.viewport_h);
-        let (mut cur_first, mut cur_last) = self.visible_window;
-
-        if !force_rebuild && (new_first, new_last) == (cur_first, cur_last) {
+        if !force_rebuild && (new_first, new_last) == self.visible_window {
             return;
         }
-
-        if force_rebuild || new_last <= cur_first || new_first >= cur_last || cur_first >= cur_last {
-            self.visible_card_models.clear();
-            let mut items = Vec::with_capacity(new_last.saturating_sub(new_first));
-            for vrow_idx in new_first..new_last {
-                items.push(self.build_slint_row(vrow_idx));
-            }
-            self.visible_rows_model.set_vec(items);
-            self.visible_window = (new_first, new_last);
-            self.rebuild_clip_to_visible_pos();
-            return;
-        }
-
-        // Diff overlapping range so remaining rows stay intact in Slint without flicker.
-        while cur_first < new_first && cur_first < cur_last {
-            self.visible_rows_model.remove(0);
-            self.visible_card_models.remove(&cur_first);
-            cur_first += 1;
-        }
-        while cur_last > new_last && cur_last > cur_first {
-            cur_last -= 1;
-            self.visible_rows_model.remove(cur_last - cur_first);
-            self.visible_card_models.remove(&cur_last);
-        }
-        if new_first < cur_first {
-            for vrow_idx in (new_first..cur_first).rev() {
-                let row_data = self.build_slint_row(vrow_idx);
-                self.visible_rows_model.insert(0, row_data);
+        if force_rebuild {
+            // the rows themselves changed (a filter, new clips): every slot is free again
+            self.vrow_slot.clear();
+            for s in &mut self.slots {
+                s.vrow = None;
             }
         }
-        if new_last > cur_last {
-            for vrow_idx in cur_last..new_last {
-                let row_data = self.build_slint_row(vrow_idx);
-                self.visible_rows_model.push(row_data);
+        // slots whose row left the window are free
+        let leaving: Vec<usize> = self.vrow_slot.keys().copied().filter(|v| *v < new_first || *v >= new_last).collect();
+        for v in leaving {
+            if let Some(slot) = self.vrow_slot.remove(&v) {
+                self.slots[slot].vrow = None;
+            }
+        }
+        for vrow_idx in new_first..new_last {
+            if self.vrow_slot.contains_key(&vrow_idx) {
+                continue;
+            }
+            let kind = match self.virtual_rows[vrow_idx].kind {
+                VirtualRowKind::Header { .. } => 0,
+                VirtualRowKind::Cards { .. } => 1,
+            };
+            let slot = match self.slots.iter().position(|s| s.vrow.is_none() && s.kind == kind) {
+                Some(i) => i,
+                None => {
+                    self.slots.push(Slot::new(kind));
+                    let value = self.slots.last().map(Slot::hidden_value).unwrap_or_default();
+                    self.visible_rows_model.push(value);
+                    self.slots.len() - 1
+                }
+            };
+            self.fill_slot(slot, vrow_idx);
+            self.vrow_slot.insert(vrow_idx, slot);
+        }
+        // the rest wait off screen (their components stay for the next rows)
+        for i in 0..self.slots.len() {
+            if self.slots[i].vrow.is_none() && !self.slots[i].hidden {
+                self.slots[i].hidden = true;
+                let v = self.slots[i].hidden_value();
+                self.visible_rows_model.set_row_data(i, v);
             }
         }
         self.visible_window = (new_first, new_last);
@@ -292,16 +315,16 @@ impl LibraryState {
 
     pub(super) fn update_visible_card(&self, clip_idx: usize) {
         if let Some(&(vrow_idx, col_idx)) = self.clip_to_visible_pos.get(&clip_idx) {
-            if let Some(model) = self.visible_card_models.get(&vrow_idx) {
-                model.set_row_data(col_idx, self.to_card_data(clip_idx));
+            if let Some(&slot) = self.vrow_slot.get(&vrow_idx) {
+                self.slots[slot].cards.set_row_data(col_idx, crate::ui_twin::rt::to_value(self.to_card_data(clip_idx)));
             }
         }
     }
 
     pub(super) fn refresh_all_visible_cards(&self) {
         for (&clip_idx, &(vrow_idx, col_idx)) in &self.clip_to_visible_pos {
-            if let Some(model) = self.visible_card_models.get(&vrow_idx) {
-                model.set_row_data(col_idx, self.to_card_data(clip_idx));
+            if let Some(&slot) = self.vrow_slot.get(&vrow_idx) {
+                self.slots[slot].cards.set_row_data(col_idx, crate::ui_twin::rt::to_value(self.to_card_data(clip_idx)));
             }
         }
     }
@@ -675,5 +698,52 @@ impl LibraryState {
                 }
             });
         });
+    }
+}
+
+/// One reusable row of `LibraryVM.visible-rows`: a day header (kind 0) or a row of cards (kind 1). Its cards model
+/// stays the same object for the slot's whole life, so the card components in it are reused, not made again.
+pub(super) struct Slot {
+    pub(super) kind: i32,
+    pub(super) vrow: Option<usize>,
+    pub(super) cards: Rc<VecModel<slint_interpreter::Value>>,
+    /// parked off screen (no row)
+    pub(super) hidden: bool,
+}
+
+impl Slot {
+    fn new(kind: i32) -> Self {
+        Self { kind, vrow: None, cards: Rc::new(VecModel::default()), hidden: true }
+    }
+
+    /// The `LibraryRowData` value of this slot (the same cards model every time).
+    fn row_value(&mut self, y: f32, height: f32, header: (SharedString, SharedString, SharedString)) -> slint_interpreter::Value {
+        use slint_interpreter::Value;
+        self.hidden = false;
+        let fields = [
+            ("kind", Value::Number(self.kind as f64)),
+            ("y", Value::Number(y as f64)),
+            ("height", Value::Number(height as f64)),
+            ("header-label", Value::String(header.0)),
+            ("header-sub", Value::String(header.1)),
+            ("header-count", Value::String(header.2)),
+            ("cards", Value::Model(ModelRc::from(self.cards.clone()))),
+        ];
+        Value::Struct(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
+    }
+
+    /// The slot parked far above the content (its components stay for later rows).
+    fn hidden_value(&self) -> slint_interpreter::Value {
+        use slint_interpreter::Value;
+        let fields = [
+            ("kind", Value::Number(self.kind as f64)),
+            ("y", Value::Number(-100_000.0)),
+            ("height", Value::Number(0.0)),
+            ("header-label", Value::String(SharedString::default())),
+            ("header-sub", Value::String(SharedString::default())),
+            ("header-count", Value::String(SharedString::default())),
+            ("cards", Value::Model(ModelRc::from(self.cards.clone()))),
+        ];
+        Value::Struct(fields.into_iter().map(|(k, v)| (k.to_string(), v)).collect())
     }
 }

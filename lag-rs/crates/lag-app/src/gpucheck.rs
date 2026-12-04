@@ -80,7 +80,7 @@ fn step(weak: crate::Weak<AppWindow>, queue: Rc<RefCell<VecDeque<String>>>, dir:
     let Some(line) = queue.borrow_mut().pop_front() else {
         PROBE.with(|p| {
             if let Some(p) = p.borrow().as_ref() {
-                crate::stall_probe::report(p);
+                crate::stall_probe::report(p, &dir);
             }
         });
         let _ = slint::quit_event_loop();
@@ -131,6 +131,7 @@ fn step(weak: crate::Weak<AppWindow>, queue: Rc<RefCell<VecDeque<String>>>, dir:
         "bench-scroll" => {
             let (steps, dy) = (a.get(2).copied().unwrap_or(30.0).max(1.0) as u32, a.get(3).copied().unwrap_or(-120.0));
             crate::shell::autoscroll::reset_bursts();
+            crate::stall_probe::profile(true);
             for i in 0..steps {
                 let w = weak.clone();
                 slint::Timer::single_shot(Duration::from_millis(16 * u64::from(i)), move || {
@@ -141,6 +142,7 @@ fn step(weak: crate::Weak<AppWindow>, queue: Rc<RefCell<VecDeque<String>>>, dir:
             }
             let total = 16 * u64::from(steps) + 400;
             slint::Timer::single_shot(Duration::from_millis(total), move || {
+                crate::stall_probe::profile(false);
                 let b = crate::shell::autoscroll::last_burst();
                 match b.stats() {
                     Some((n, avg, p95, max, render)) => println!(

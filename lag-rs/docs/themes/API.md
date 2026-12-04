@@ -227,7 +227,7 @@ Current main-window size, kept up to date by AppWindow. Used by full-window popu
 | `game-chips` | in property | `[GameChipData]` |  |
 | `hotkey-parts` | in property | `[string]` |  |
 | `total-content-height` | in property | `float` |  |
-| `visible-rows` | in property | `[LibraryRowData]` |  |
+| `visible-rows` | in property | `[LibraryRowData]` | the rows near the view: place each by its own `y` (they are reused while scrolling and are NOT in top-to-bottom order; a spare row waits far above with height 0) |
 | `cloud-connected` | in property | `bool` | a cloud is connected: the cloud actions are offered |
 | `delete-dialog-open` | in-out property | `bool` | Delete (docs/spec/cloud.md §12): asked when a clip is also, or only, in the cloud |
 | `delete-dialog-mixed` | in property | `bool` | some of the clips are both here and in the cloud (offer "this PC" / "cloud" / "everywhere") |
