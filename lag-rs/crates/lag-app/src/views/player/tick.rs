@@ -37,12 +37,14 @@ pub(super) fn run(ui: &AppWindow, page: PlayerPage, events: mpsc::Receiver<Messa
     let cursor_moved_at = Cell::new(Instant::now());
     let cursor_proc_on = Cell::new(0isize); // overlay HWND that already has cursor_proc
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(33), move || {
-        ensure_native_host();
         let Some(ui) = weak.upgrade() else { return };
         let vm = ui.global::<PlayerVM>();
         let mvm = ui.global::<MainVM>();
         let page_visible =
             ui.window().is_visible() && !ui.window().is_minimized() && mvm.get_current_page() == Page::Player;
+        if page_visible && host.borrow().is_none() {
+            ensure_native_host();
+        }
         if was_visible && !page_visible {
             let gen = session.borrow_mut().begin_stop();
             latest_gen.store(gen, Ordering::Release);

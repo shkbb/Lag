@@ -43,6 +43,7 @@ pub(super) fn with_registered_state(id: u64, f: impl FnOnce(&mut LibraryState)) 
 
 pub(super) struct LibraryState {
     pub(super) registry_id: u64,
+    publish_timer: slint::Timer,
     pub(super) ctx: Rc<AppCtx>,
     pub(super) ui: crate::Weak<crate::AppWindow>,
     pub(super) meta_store: Option<ClipMetadataStore>,
@@ -105,6 +106,7 @@ impl LibraryState {
             meta_store: ClipMetadataStore::for_user(),
             thumb_cache_dir,
             mem_cache: Arc::new(Mutex::new(ThumbnailMemCache::default())),
+            publish_timer: slint::Timer::default(),
             refresh_gen: Arc::new(AtomicU64::new(0)),
             published_signature: None,
             clips: Vec::new(),
@@ -132,6 +134,7 @@ impl LibraryState {
     }
 
     pub(super) fn publish_clips(&self) {
+        self.publish_timer.stop();
         let shared: Vec<crate::app_ctx::SharedClip> = self.clips.iter().map(Into::into).collect();
         self.ctx.set_clips(shared);
     }
@@ -526,8 +529,13 @@ impl LibraryState {
                 self.update_visible_card(idx);
             }
         }
-        if any_changed {
-            self.publish_clips();
+        // Visible cards are updated immediately. Coalesce full Player/Editor rebuilds
+        // without postponing the first deadline on a continuous stream of results.
+        if any_changed && !self.publish_timer.running() {
+            let id = self.registry_id;
+            self.publish_timer.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(50), move || {
+                with_registered_state(id, |st| st.publish_clips());
+            });
         }
     }
 
@@ -658,6 +666,7 @@ impl LibraryState {
                         let tasks: Vec<HydrateTask> = st
                             .clips
                             .iter()
+                            .filter(|c| c.thumbnail.is_none() || (!c.is_image && c.duration_ticks <= 0))
                             .map(|c| HydrateTask {
                                 file_path: c.file_path.clone(),
                                 thumbnail_path: c.thumbnail_path.clone(),

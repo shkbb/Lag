@@ -163,7 +163,7 @@ pub(super) fn decode_image_to_buffer(
             img = img.resize(w, h, FilterType::Triangle);
         }
     }
-    let rgba = img.to_rgba8();
+    let rgba = img.into_rgba8();
     Ok(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
 }
 
@@ -264,7 +264,7 @@ pub(super) fn hydrate_single_clip(
             }
         }
 
-        if thumb_path.exists() {
+        if (needs_regen || !task.has_thumbnail) && thumb_path.exists() {
             match decode_image_to_buffer(thumb_path, None) {
                 Ok(buf) => {
                     if let Ok(mut cache) = mem_cache.lock() {
@@ -342,7 +342,9 @@ pub(super) fn start_phase2_hydration(
         }
 
         let cpus = std::thread::available_parallelism().map_or(2, |n| n.get());
-        let parallel = (cpus / 2).clamp(2, 6).min(tasks.len());
+        // Full-size screenshots decode before resizing. Limit concurrent source images.
+        let max_workers = if tasks.iter().any(|t| t.is_image && !t.has_thumbnail) { 2 } else { 6 };
+        let parallel = (cpus / 2).clamp(1, max_workers).min(tasks.len());
         let next_idx = AtomicUsize::new(0);
         let pending: Arc<Mutex<Vec<HydrateResult>>> = Arc::new(Mutex::new(Vec::new()));
         let flush_scheduled = Arc::new(AtomicBool::new(false));

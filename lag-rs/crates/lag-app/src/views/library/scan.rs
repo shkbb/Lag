@@ -4,15 +4,19 @@ use super::clip::*;
 use chrono::{Local, NaiveDateTime};
 use lag_core::metadata::ClipMetadataStore;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// In-memory decoded thumbnail cache keyed by `thumbPath|LastWriteTimeUtcTicks`, cleared at 600 entries.
+// This bounds cache ownership only. Visible cards may still share these pixels.
+const THUMB_CACHE_BYTES: usize = 64 * 1024 * 1024;
+
 #[derive(Default)]
 pub struct ThumbnailMemCache {
-    pub(super) map: HashMap<String, SharedPixelBuffer<Rgba8Pixel>>,
+    map: HashMap<String, SharedPixelBuffer<Rgba8Pixel>>,
+    insertion_order: VecDeque<String>,
+    bytes: usize,
 }
 
 impl ThumbnailMemCache {
@@ -25,6 +29,7 @@ impl ThumbnailMemCache {
         Some(format!("{}|{ticks}", thumb_path.to_string_lossy()))
     }
 
+    #[cfg(test)]
     pub fn get(&self, thumb_path: &Path) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
         let key = Self::key_for(thumb_path)?;
         self.map.get(&key).cloned()
@@ -34,9 +39,24 @@ impl ThumbnailMemCache {
         let Some(key) = Self::key_for(thumb_path) else {
             return;
         };
-        if self.map.len() >= THUMB_CACHE_LIMIT {
-            self.map.clear();
+        self.insert_key(key, buf, THUMB_CACHE_BYTES);
+    }
+
+    fn insert_key(&mut self, key: String, buf: SharedPixelBuffer<Rgba8Pixel>, budget: usize) {
+        let size = buf.as_bytes().len();
+        if let Some(old) = self.map.remove(&key) {
+            self.bytes -= old.as_bytes().len();
+            self.insertion_order.retain(|k| k != &key);
         }
+        if size > budget {
+            return;
+        }
+        while self.bytes > budget - size || self.map.len() >= THUMB_CACHE_LIMIT {
+            let oldest = self.insertion_order.pop_front().expect("cache order matches entries");
+            self.bytes -= self.map.remove(&oldest).expect("queued thumbnail").as_bytes().len();
+        }
+        self.bytes += size;
+        self.insertion_order.push_back(key.clone());
         self.map.insert(key, buf);
     }
 
@@ -44,6 +64,25 @@ impl ThumbnailMemCache {
     pub fn len(&self) -> usize {
         self.map.len()
     }
+}
+
+#[test]
+fn cache_evicts_only_as_needed_and_accounts_for_replacement() {
+    let mut cache = ThumbnailMemCache::default();
+    let pixels = |width| SharedPixelBuffer::<Rgba8Pixel>::new(width, 1);
+    cache.insert_key("a".into(), pixels(2), 16);
+    cache.insert_key("b".into(), pixels(2), 16);
+    cache.insert_key("c".into(), pixels(1), 16);
+    assert!(!cache.map.contains_key("a"));
+    assert_eq!(cache.bytes, 12);
+    cache.insert_key("b".into(), pixels(1), 16);
+    assert_eq!(cache.bytes, 8);
+    assert_eq!(cache.insertion_order.len(), 2);
+    cache.insert_key("big".into(), pixels(5), 16);
+    assert_eq!(cache.len(), 2);
+    cache.insert_key("d".into(), pixels(4), 16);
+    assert_eq!(cache.len(), 1);
+    assert_eq!(cache.bytes, 16);
 }
 
 /// Phase 1 scan: top-level media enumeration, CreationTime descending sort, sidecars, and memory-cache lookup.
@@ -119,7 +158,18 @@ pub fn scan_library_phase1(
             thumbnail_cache_path(thumb_cache_dir, &file_path).to_string_lossy().into_owned()
         };
 
-        let cached_thumb = mem_cache.lock().ok().and_then(|c| c.get(Path::new(&thumb_path)));
+        // The directory enumeration already returned the screenshot's timestamp.
+        // Keep disk I/O outside the lock shared with hydration workers.
+        let key = if is_img {
+            Some(format!("{}|{}", thumb_path, f.last_write_ticks))
+        } else {
+            // A replaced video invalidates its older JPEG even if the JPEG's key is cached.
+            std::fs::metadata(&thumb_path).ok().filter(|m| m.is_file()).and_then(|m| {
+                let ticks = m.last_write_time() as i64 + DOTNET_WINDOWS_FILETIME_TICKS_OFFSET;
+                (ticks >= f.last_write_ticks).then(|| format!("{thumb_path}|{ticks}"))
+            })
+        };
+        let cached_thumb = key.and_then(|key| mem_cache.lock().ok()?.map.get(&key).cloned());
 
         let cloud_id = sidecar.as_ref().and_then(|m| m.cloud_id.as_deref()).and_then(lag_cloud::ClipId::parse);
         let duration_ticks = sidecar

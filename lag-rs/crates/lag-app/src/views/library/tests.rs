@@ -83,6 +83,34 @@ fn thumbnail_cache_key_matches_csharp_md5_and_mtime() {
 }
 
 #[test]
+fn stale_video_thumbnail_is_not_reused_but_screenshot_is() {
+    let dir = test_temp_dir("thumbnail-freshness");
+    let lib = dir.join("lib");
+    let thumbs = dir.join("thumbs");
+    std::fs::create_dir_all(&lib).unwrap();
+    std::fs::create_dir_all(&thumbs).unwrap();
+    let video = lib.join("clip.mp4");
+    let image = lib.join("shot.png");
+    let jpeg = thumbnail_cache_path(&thumbs, &video.to_string_lossy());
+    std::fs::write(&image, b"image").unwrap();
+    std::fs::write(&jpeg, b"jpeg").unwrap();
+    let file = std::fs::File::create(&video).unwrap();
+    let newer = std::fs::metadata(&jpeg).unwrap().modified().unwrap() + std::time::Duration::from_secs(10);
+    file.set_modified(newer).unwrap();
+    drop(file);
+    let mut cache = ThumbnailMemCache::default();
+    for path in [&image, &jpeg] {
+        cache.insert(path, SharedPixelBuffer::new(2, 2));
+    }
+    let (clips, _) = scan_library_phase1(&lib, None, &thumbs, &Mutex::new(cache), &|| false).unwrap();
+    assert_eq!(clips.len(), 2);
+    for clip in clips {
+        assert_eq!(clip.thumbnail.is_some(), clip.is_image);
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn scan_discovers_all_media_ignores_other_and_subfolders_and_builds_signature() {
     let dir = test_temp_dir("scan");
     let lib = dir.join("lib");

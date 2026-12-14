@@ -181,18 +181,25 @@ impl Tray {
                 }
             })
         };
+        let menu = TrayMenuWindow::new()?;
         {
+            let menu_w = menu.as_weak();
+            let weak = ui.as_weak();
             let watch = Rc::new(slint::Timer::default());
             let keep = watch.clone();
             let tick = sync_icons.clone();
             watch.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(1), move || {
                 let _ = &keep;
                 tick();
+                if let (Some(m), Some(ui)) = (menu_w.upgrade(), weak.upgrade()) {
+                    if m.window().is_visible() {
+                        sync_recording(&m, &ui);
+                    }
+                }
             });
             sync_icons();
         }
 
-        let menu = TrayMenuWindow::new()?;
         menu.global::<Tr>().on_t(|key, _rev| lag_core::i18n::tr(&key).into());
         menu.set_theme_mode(ctx.settings().theme.as_deref().unwrap_or("dark").into());
         menu.set_custom_theme(crate::themes::active() != crate::themes::BUILTIN);
@@ -218,6 +225,10 @@ impl Tray {
                         ctx.update_settings(|s| s.ui_theme = None);
                         ctx.flush_settings();
                         super::restart();
+                    }
+                    // A hotkey may have changed the state while the menu was open.
+                    5 | 6 if !vm.get_is_starting() && vm.get_is_recording() == (action == 6) => {
+                        vm.invoke_toggle_recording();
                     }
                     _ => {}
                 }
@@ -252,7 +263,8 @@ impl Tray {
                     }
                 }
                 MouseButton::Right => {
-                    if let Some(m) = menu_w.upgrade() {
+                    if let (Some(m), Some(ui)) = (menu_w.upgrade(), weak.upgrade()) {
+                        sync_recording(&m, &ui);
                         show_menu_at(&m, position.x as i32, position.y as i32);
                     }
                 }
@@ -278,6 +290,12 @@ impl Tray {
         });
         Ok(Self { _icon: icon, _menu: menu })
     }
+}
+
+fn sync_recording(menu: &TrayMenuWindow, ui: &AppWindow) {
+    let vm = ui.global::<MainVM>();
+    menu.set_recording(vm.get_is_recording());
+    menu.set_starting(vm.get_is_starting());
 }
 
 /// Opens the menu with its bottom-right corner at the cursor (above the taskbar), kept inside the work area,

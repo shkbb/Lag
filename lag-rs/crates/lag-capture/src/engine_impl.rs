@@ -236,7 +236,7 @@ struct State {
     encoder_choice: Option<EncoderChoice>,
     session: Option<Session>,
     ring: Option<Arc<PacketRing>>,
-    carry: Option<CarryOverSegment>,
+    carry: Option<Arc<CarryOverSegment>>,
     lock_kind: LockKind,
     locked_hwnd: isize,
     locked_pid: u32,
@@ -322,10 +322,21 @@ impl Engine {
         crate::perf_guard::apply_once();
         {
             let mut st = lock(&self.shared.state);
-            if st.d3d.is_none() {
-                st.d3d = Some(Arc::new(D3D11Context::new(options.adapter_index).map_err(|e| e.message())?));
-            }
-            let choice = encoder::select(options.preferred_codec.as_deref()).ok_or("No usable video encoder.")?;
+            let device = match &st.d3d {
+                Some(device) if st.options.adapter_index == options.adapter_index => Arc::clone(device),
+                _ => Arc::new(D3D11Context::new(options.adapter_index).map_err(|e| e.message())?),
+            };
+            let choice = encoder::select_for_adapter(
+                encoder::available(),
+                options.preferred_codec.as_deref(),
+                device.vendor_id,
+            )
+            .ok_or("No usable video encoder.")?;
+            log::info!(
+                "[capture] requested adapter {}, actual {}, encoder {}",
+                options.adapter_index, device.adapter_name, choice.ffmpeg_name
+            );
+            st.d3d = Some(device);
             log::info!(
                 "[VfrReplayEngine] Armed. Encoder: {}, buffer {}s.",
                 choice.friendly_name,
@@ -1167,8 +1178,11 @@ fn maybe_adapt_fps_hint(shared: &Arc<Shared>, p: &mut Pipeline, elapsed_us: i64)
 
 fn log_capture_stats(shared: &Arc<Shared>) {
     let Ok(mut w) = shared.stats.try_lock() else { return };
-    let pipeline = lock(&shared.state).session.as_ref().map(|s| s.pipeline.clone());
-    let Some(pipeline) = pipeline else {
+    let snapshot = {
+        let st = lock(&shared.state);
+        st.session.as_ref().map(|s| (s.pipeline.clone(), st.ring.clone(), st.options.preset))
+    };
+    let Some((pipeline, ring, preset)) = snapshot else {
         w.pipeline = None;
         return;
     };
@@ -1197,15 +1211,18 @@ fn log_capture_stats(shared: &Arc<Shared>) {
     let df = t.frames - w.frames0;
     let dcap = captured - w.captured0;
     let drops = p.grid.take_collisions();
+    let fps = p.grid.fps();
+    let report = p.stalls.drain_report();
+    drop(p);
     if df > 0 {
         let conv = (t.convert_us - w.convert0) as f64 / 1000.0 / df as f64;
         let enc = (t.encode_us - w.encode0) as f64 / 1000.0 / df as f64;
-        let preset = lock(&shared.state).options.preset;
+        let video_mib = ring.as_ref().map_or(0, |r| r.bytes()) as f64 / 1048576.0;
         log::info!(
-            "[capture] encoded {:.0} fps (wgc {:.0}) | convert {conv:.1}ms + encode {enc:.1}ms/frame | preset p{preset} | grid {:.0}fps, {drops} off-slot",
+            "[capture] encoded {:.0} fps (wgc {:.0}) | convert {conv:.1}ms + encode {enc:.1}ms/frame | preset p{preset} | grid {:.0}fps, {drops} off-slot | live video {video_mib:.1} MiB",
             df as f64 / secs,
             dcap as f64 / secs,
-            p.grid.fps()
+            fps
         );
     }
     *w = StatsWindow {
@@ -1216,7 +1233,7 @@ fn log_capture_stats(shared: &Arc<Shared>) {
         encode0: t.encode_us,
         captured0: captured,
     };
-    if let Some(r) = p.stalls.drain_report() {
+    if let Some(r) = report {
         log::info!("{r}");
     }
 }
@@ -1320,7 +1337,7 @@ fn capture_carry_over(
             s.video_spec.height
         );
     }
-    lock(&shared.state).carry = seg;
+    lock(&shared.state).carry = seg.map(Arc::new);
 }
 
 fn trim_carry_over(shared: &Arc<Shared>) {
@@ -1331,7 +1348,7 @@ fn trim_carry_over(shared: &Arc<Shared>) {
     let trimmed = if room > 0.5 { carry.trimmed_to_last(room) } else { Trimmed::Gone };
     match trimmed {
         Trimmed::Same => {}
-        Trimmed::New(s) => st.carry = Some(s),
+        Trimmed::New(s) => st.carry = Some(Arc::new(s)),
         Trimmed::Gone => {
             st.carry = None;
             log::info!("[CarryOver] released \u{2014} the live buffer now covers the full window.");
@@ -1357,22 +1374,16 @@ fn new_clip_path(library: &str, format: &str) -> String {
 }
 
 fn save_replay(shared: &Arc<Shared>) -> Option<String> {
-    let (ring, pipeline, carry, opts, choice) = {
-        let st = lock(&shared.state);
-        (
-            st.ring.clone(),
-            st.session.as_ref().map(|s| s.pipeline.clone()),
-            st.carry.clone(),
-            st.options.clone(),
-            st.encoder_choice.clone(),
-        )
-    };
+    // Snapshot audio and video from the same session even during a target switch.
+    let st = lock(&shared.state);
+    let carry = st.carry.clone();
+    let opts = st.options.clone();
+    let choice = st.encoder_choice.clone();
+    let pipeline = st.session.as_ref().map(|s| s.pipeline.clone());
     let mut live_audio: Vec<OwnedAudioTrack> = Vec::new();
     let mut live_video = Vec::new();
-    let mut live_spec = None;
-    if let (Some(ring), Some(pipeline)) = (&ring, &pipeline) {
+    if let (Some(ring), Some(_)) = (&st.ring, &pipeline) {
         // Audio: pump silence up to "now", then start the clip where the audio starts (C# minStart).
-        let st = lock(&shared.state);
         let audio = st.session.as_ref().and_then(|s| s.audio.as_ref());
         if let Some(a) = audio {
             a.session.pump();
@@ -1383,11 +1394,12 @@ fn save_replay(shared: &Arc<Shared>) -> Option<String> {
             if let Some(a) = audio {
                 live_audio = a.tracks_with(|r| r.snapshot_rebased_from(base));
             }
-            drop(st);
-            live_spec = Some(lock(pipeline).encoder.stream_spec());
             live_video = video;
         }
     }
+    drop(st);
+    // Never acquire the pipeline mutex while holding state.
+    let live_spec = pipeline.as_ref().filter(|_| !live_video.is_empty()).map(|p| lock(p).encoder.stream_spec());
     if live_spec.is_none() && carry.is_none() {
         log::info!("[VfrReplayEngine] SaveReplay: no active capture and nothing carried over.");
         return None;
@@ -1424,7 +1436,7 @@ fn save_replay(shared: &Arc<Shared>) -> Option<String> {
                     );
                     if carry::can_concat_direct(&carry.video_spec, live) {
                         let mut video = head_video;
-                        video.extend(carry::shift(&live_video, offset));
+                        video.extend(live_video.iter().map(|p| p.shifted(offset)));
                         let merged = carry::merge_audio(&head_audio, &live_audio, offset);
                         mux::write(&path, &carry.video_spec, &video, &carry::as_mux_tracks(&merged))
                     } else {

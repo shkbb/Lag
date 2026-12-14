@@ -23,7 +23,7 @@ pub struct AppCtx {
     library_refresh_listeners: Listener<()>,
     play_clip_listeners: Listener<String>,
     edit_clip_listeners: Listener<String>,
-    clips: RefCell<Vec<SharedClip>>,
+    clips: RefCell<Rc<Vec<SharedClip>>>,
     clips_listeners: Listener<Vec<SharedClip>>,
     /// Cloud settings + connected accounts (offline until the real app calls `go_online`).
     cloud: Rc<crate::services::cloud::CloudService>,
@@ -144,13 +144,13 @@ impl AppCtx {
     }
 
     /// Snapshot of the library's current clip collection (newest first).
-    pub fn clips(&self) -> Vec<SharedClip> {
+    pub fn clips(&self) -> Rc<Vec<SharedClip>> {
         self.clips.borrow().clone()
     }
 
     /// Publishes the library's current clip collection and notifies Player/Editor subscribers.
     pub fn set_clips(&self, clips: Vec<SharedClip>) {
-        *self.clips.borrow_mut() = clips;
+        *self.clips.borrow_mut() = Rc::new(clips);
         let snapshot = self.clips();
         let listeners: Vec<_> = self.clips_listeners.borrow().clone();
         for l in listeners {

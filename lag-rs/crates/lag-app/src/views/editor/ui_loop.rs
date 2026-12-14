@@ -57,7 +57,9 @@ pub(super) fn run(
             return;
         };
         let vm = ui.global::<EditorVM>();
-        let visible = ui.window().is_visible() && ui.global::<MainVM>().get_current_page() == Page::Editor;
+        let visible = ui.window().is_visible()
+            && !ui.window().is_minimized()
+            && ui.global::<MainVM>().get_current_page() == Page::Editor;
         if was_visible && !visible {
             s.model.is_playing = false;
             let _ = s.commands.send(MpvCommand::Pause(true));
@@ -266,6 +268,11 @@ pub(super) fn run(
                     s.apply_probed_clips(gen, probed, replace);
                 }
             }
+        }
+
+        // Keep draining worker events (including exports) while the view is hidden.
+        if !visible {
+            return;
         }
 
         // montage strip: block sizes follow the live segment's trim, the clock follows the playhead

@@ -155,6 +155,29 @@ pub fn select_from(avail: &[EncoderChoice], preference: Option<&str>) -> Option<
     avail.iter().find(|c| c.tier == CodecTier::H264 && c.is_hardware).cloned().or(Some(first))
 }
 
+/// Keep explicit CPU/backend requests. For a codec, prefer a matching
+/// adapter within that tier. Auto prefers local hardware H.264.
+pub(crate) fn select_for_adapter(
+    avail: &[EncoderChoice],
+    preference: Option<&str>,
+    vendor: u32,
+) -> Option<EncoderChoice> {
+    let pref = preference.unwrap_or_default().trim().to_ascii_lowercase();
+    let tier = match pref.as_str() {
+        "" | "auto" | "h264" | "avc" => CodecTier::H264,
+        "hevc" | "h265" => CodecTier::Hevc,
+        "av1" => CodecTier::Av1,
+        _ => return select_from(avail, preference),
+    };
+    let mut local = avail.iter().filter(|c| c.is_hardware && is_vendor_matched(c.ffmpeg_name, vendor));
+    let same_codec = local.clone().find(|c| c.tier == tier);
+    let auto = pref.is_empty() || pref == "auto";
+    same_codec
+        .or_else(|| if auto { local.next() } else { None })
+        .cloned()
+        .or_else(|| select_from(avail, preference))
+}
+
 pub fn select(preference: Option<&str>) -> Option<EncoderChoice> {
     select_from(available(), preference)
 }
@@ -596,6 +619,24 @@ mod tests {
 
     fn choice(name: &'static str, tier: CodecTier, hw: bool) -> EncoderChoice {
         EncoderChoice { ffmpeg_name: name, codec_id: ff::AV_CODEC_ID_H264, tier, friendly_name: name, is_hardware: hw }
+    }
+
+    #[test]
+    fn adapter_selection_respects_explicit_choices() {
+        let avail = [
+            choice("hevc_nvenc", CodecTier::Hevc, true),
+            choice("h264_nvenc", CodecTier::H264, true),
+            choice("h264_amf", CodecTier::H264, true),
+            choice("libx264", CodecTier::H264, false),
+        ];
+        let pick = |pref| select_for_adapter(&avail, pref, VENDOR_AMD).unwrap().ffmpeg_name;
+        assert_eq!(pick(None), "h264_amf");
+        assert_eq!(pick(Some("H264")), "h264_amf");
+        assert_eq!(pick(Some("hevc")), "hevc_nvenc");
+        assert_eq!(pick(Some("cpu")), "libx264");
+        assert_eq!(pick(Some("nvenc")), "h264_nvenc");
+        assert_eq!(select_for_adapter(&avail, None, VENDOR_NVIDIA).unwrap().ffmpeg_name, "h264_nvenc");
+        assert!(select_for_adapter(&[], None, VENDOR_AMD).is_none());
     }
 
     #[test]
