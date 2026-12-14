@@ -10,8 +10,9 @@ Every pixel is split into "how much mark" and "how much track" by solving agains
 rebuilt from the theme's palette, so anti-aliased edges keep their shape.
 """
 import os
+import math
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "..", "InstantReplay", "Assets", "icon.ico")
@@ -51,14 +52,36 @@ THEMES = {
     "icon-gta.ico": lambda h, w: (np.array([26, 15, 46.]), sunset(h, w), np.array([58, 33, 86.])),
 }
 
-ico = Image.open(SRC)
-sizes = sorted(ico.info["sizes"])
-frames = []
-for sz in sizes:
-    ico.size = sz
-    ico.load()
-    frames.append(ico.convert("RGBA").copy())
-big = max(range(len(sizes)), key=lambda i: sizes[i][0])
+def large_icon(size):
+    """Use the 64 px drawing's coordinate system at every larger Windows DPI."""
+    scale = 16
+    canvas = Image.new("RGBA", (64 * scale, 64 * scale))
+    draw = ImageDraw.Draw(canvas)
+    ink = "#22d3ee"
+    draw.rounded_rectangle((0, 0, canvas.width - 1, canvas.height - 1), 13 * scale, "#161b22")
+
+    def line(points, color=ink, width=2):
+        xy = [(round(x * scale), round(y * scale)) for x, y in points]
+        draw.line(xy, color, width=width * scale, joint="curve")
+        r = width * scale // 2
+        for x, y in (xy[0], xy[-1]):
+            draw.ellipse((x - r, y - r, x + r, y + r), color)
+
+    arc = [(32 + 13.5 * math.cos(math.radians(t)), 28 + 13.5 * math.sin(math.radians(t)))
+           for t in range(180, -135, -1)]
+    line(arc + [(18.5, 22)])
+    line([(18.5, 14.5), (18.5, 22), (26, 22)])
+    line([(32, 20.5), (32, 28), (38, 31)])
+    line([(19, 49.5), (45, 49.5)], "#222933", 3)
+    line([(19, 49.5), (37, 49.5)], ink, 3)
+    return canvas.resize((size, size), Image.Resampling.LANCZOS)
+
+
+with Image.open(SRC) as ico:
+    sizes = sorted(ico.info["sizes"])
+    frames = [ico.ico.getimage(sz).convert("RGBA") if sz[0] <= 64 else large_icon(sz[0]) for sz in sizes]
+big = len(frames) - 1
+frames[big].save(SRC, sizes=sizes, append_images=frames[:big])
 rows = [frames]
 for name, palette in THEMES.items():
     out = [recolour(f, *palette(f.height, f.width)) for f in frames]

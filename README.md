@@ -1,61 +1,60 @@
 <div align="center">
 
-<h1>Lag</h1>
-<p>Instant replay and screen recorder for Windows</p>
+<img src="docs/media/lag.png" width="56" alt="">
 
-[![Rust](https://img.shields.io/badge/Rust-stable-B7410E?style=flat-square&logo=rust)](https://www.rust-lang.org/)
-[![Slint](https://img.shields.io/badge/Slint-1.18-2379F4?style=flat-square)](https://slint.dev/)
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-Windows_x64-0078D6?style=flat-square&logo=windows)](../../releases)
-[![Releases](https://img.shields.io/github/v/release/shkbb/Lag?style=flat-square&color=success)](../../releases/latest)
+# Lag
 
-<p>
-  <a href="#features">Features</a> ·
-  <a href="#installation">Installation</a> ·
-  <a href="#building-from-source">Build from source</a> ·
-  <a href="#license">License</a> ·
-  <a href="#українською">Українською</a>
-</p>
+Instant replay for Windows 10 and 11 · Free and open source
+
+**[Download for Windows](https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Setup.exe)** · [Portable ZIP](https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip) · [Website](https://shkbb.github.io/Lag/) · [Українською](#українською)
 
 </div>
 
-Lag keeps the last few minutes of your screen in memory. When something worth keeping happens, press the hotkey and Lag saves the last seconds or minutes as a clip. Nothing goes to disk until you save.
+Start recording before a match. When the round ends, press <kbd>Alt</kbd> + <kbd>F10</kbd> to save what just happened. Lag keeps the last 30 seconds to 15 minutes in memory, so you can play all evening without filling a drive with footage.
 
-Version 2.0 is a rewrite in Rust; 1.x was written in C# with Avalonia. Your settings, clips and hotkeys carry over. On the same PC with the same settings (recording a 165 fps buffer of the desktop), 2.0 shows its window in 1.7 s instead of 2.7 s, uses about a quarter less CPU and memory, and installs as 27 files instead of 1101.
+![Lag in dark mode, showing a local library of six game captures](docs/media/dark.webp)
 
-## Features
+## Your first replay
 
-| | |
-|---|---|
-| Replay buffer | A rolling buffer in RAM. A global hotkey saves the last N seconds or minutes. You can pause the buffer with a button or a hotkey, and the paused stretch is left out of saved clips. |
-| Capture | Windows Graphics Capture of a game window or a whole monitor, with variable frame rate and a real timestamp on every frame. |
-| Encoding | H.264 or HEVC on NVENC (NVIDIA), AMF (AMD) or QSV (Intel). Without a hardware encoder Lag falls back to x264 on the CPU. It probes your GPU and picks the encoder itself. |
-| Game detection | Recognises games from the list Windows keeps for Game Bar and from launcher install folders (Steam, Epic, GOG, Ubisoft, EA, Riot, Xbox). A game no one lists counts when it runs truly fullscreen with a steady GPU load. Apps such as Discord or ChatGPT never take the recording, and if a real game starts later it takes over within a few seconds. Switching between the game and the desktop does not stop the buffer. |
-| Audio | Game or system sound and the microphone, as separate named tracks or one mix. You can record only the apps you choose, use push-to-talk, and clean the mic with RNNoise noise suppression. |
-| Presets | Performance, Balanced and Quality, tuned from your GPU, CPU and displays. |
-| Overlays | Webcam (choose resolution and 30 or 60 fps) and a keyboard and mouse display, both recorded into the clip. A live FPS / CPU / GPU / RAM monitor stays on screen but never ends up in clips. |
-| Library | Clips grouped by date, filtered by game, with search and favourites. Thumbnails keep the clip's own aspect ratio. |
-| Player | Built on mpv, with hardware decoding. |
-| Editor | Trim, cut out the middle, change speed, crop and reframe (9:16 included), rotate and flip, add text and colour filters, then export to video or GIF. |
-| Montage | Put several clips on one strip, edit each one, split them with the blade, drag to reorder, and export them as a single video. The Import button opens any video file, not only Lag clips. |
-| Screenshots | A separate hotkey saves a screenshot to the library. |
-| Output | Resolution, frame rate, bitrate, codec, container (`mp4`, `mkv`, `mov`) and GPU adapter. |
-| Updates | Lag checks GitHub Releases on launch and installs new versions silently. |
-| Startup | Can start with Windows and start recording right away. The window keeps the size you gave it. |
-| Themes | Dark, Light, System (follows Windows) and GTA VI. The app icon changes with the theme. |
-| Languages | 17 |
+1. Install [Lag for Windows x64](https://github.com/shkbb/Lag/releases/latest), or extract the entire portable ZIP and open `Lag.exe`. The installed version checks for updates on launch. Update portable copies manually.
+2. Under **Settings → Video**, choose a replay length and a game window or display. Choose **Audio** to record a particular app or your system sound.
+3. Select **Start Recording** in Lag or its tray menu. Press <kbd>Alt</kbd> + <kbd>F10</kbd> to save a replay. You can change this shortcut in Settings.
+4. Open **Library**, find the clip by game or date and open it in the editor. Trim it, join it with another clip or crop to 9:16. Export as a video or GIF.
 
-## Installation
+## Recording and audio
 
-1. Open [Releases](../../releases).
-2. Download `Lag-win-Setup.exe` from the latest release.
-3. Run it. The setup wizard asks for a folder and a language.
+| Choose how far to rewind | Keep your mic on a separate track |
+| --- | --- |
+| ![Selecting video presets and replay length](docs/media/presets.gif) | ![Finding and switching on separate audio tracks](docs/media/audio.gif) |
 
-Later updates download and install by themselves. If you are on 1.x, the 2.0 installer removes the old .NET files; settings and clips stay where they are.
+- Lag checks for NVIDIA NVENC, AMD AMF and Intel Quick Sync. If hardware encoding is unavailable, it can use x264 on the CPU. Record to MP4, MKV or MOV.
+- Pause while you take a break. The saved clip skips the time you spent paused.
+- Choose push-to-talk or RNNoise noise suppression. The webcam and key display are optional. The live performance monitor stays out of the recording.
+- Save to a local folder without an account. You can also connect your own Google Drive and upload selected clips. [Privacy](PRIVACY.md)
 
-A portable build, `Lag-win-Portable.zip`, is attached to each release as well. It does not update itself.
+## Themes
 
-> **Windows SmartScreen:** the installer is not code-signed yet, so on first run Windows may call it an unrecognized app. Click More info, then Run anyway. Every release is built from the source in this repository.
+| Light | GTA VI |
+| --- | --- |
+| [![Library in the light theme](docs/media/light.webp)](docs/media/light.webp) | [![Library in the GTA VI theme](docs/media/neon.webp)](docs/media/neon.webp) |
+
+Choose a theme in Settings or follow the Windows appearance. [How to build a theme](lag-rs/docs/themes/API.md)
+
+## Українською
+
+Перед матчем увімкни запис у вікні Lag або через меню в треї. Після вдалого моменту натисни <kbd>Alt</kbd> + <kbd>F10</kbd>. Lag збереже останню частину гри у файл. Тривалість повтору можна вибрати від 30 секунд до 15 хвилин.
+
+**[Завантажити інсталятор](https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Setup.exe)** · [Портативна версія](https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip) · [Сайт українською](https://shkbb.github.io/Lag/uk.html)
+
+### Перший запуск
+
+1. Для Windows 10 або 11 x64 запусти інсталятор. Він налаштує автоматичні оновлення. Портативну версію розпакуй повністю й відкрий `Lag.exe`. Для її оновлення завантаж свіжий архів.
+2. У налаштуваннях відео вибери тривалість повтору та джерело запису. Можна захопити гру або весь екран. Lag підтримує NVIDIA NVENC, AMD AMF, Intel Quick Sync та програмне кодування x264.
+3. Вибери, які програми записувати зі звуком. Мікрофон можна зберегти на окремій доріжці, увімкнути за кнопкою або застосувати шумозаглушення RNNoise.
+4. Натисни **Почати запис**. Збережи повтор гарячою клавішею або кнопкою **Зберегти повтор**. Час на паузі не потрапить у кліп.
+5. Відкрий кліп у бібліотеці. У редакторі можна вирізати зайве, додати текст, змінити швидкість, підігнати кадр під 9:16 чи об’єднати кілька кліпів. Результат можна експортувати у відео або GIF.
+
+Для локального запису акаунт не потрібен. За бажанням можна під’єднати Google Drive і завантажувати вибрані кліпи у власне сховище. [Приватність](PRIVACY.md)
 
 ## Building from source
 
@@ -86,7 +85,7 @@ Build:
 ```bash
 git clone https://github.com/shkbb/Lag.git
 cd Lag/lag-rs
-cargo build --release -p lag-app
+cargo build --locked --release -p lag-app -p lag-update
 ```
 
 The app ends up in `lag-rs/target/release/Lag.exe`. The build script copies the FFmpeg and libmpv DLLs, `ffmpeg/` and `rnnoise/` next to it, so you can run it from there.
@@ -94,56 +93,11 @@ The app ends up in `lag-rs/target/release/Lag.exe`. The build script copies the 
 To make the installer and the portable zip, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File lag-rs\tools\package.ps1 -Version 2.0.0 -Installer -Portable
+powershell -ExecutionPolicy Bypass -File .\tools\package.ps1 -Version 2.2.4 -Installer -Portable
 ```
 
 It checks that every runtime file is in place, strips debug info from the shipped `Lag.exe`, and writes `Lag-win-Setup.exe` and `Lag-win-Portable.zip` to `installer/Output/`.
 
-## License
-
-GNU General Public License v3.0. See [`LICENSE`](LICENSE).
-
----
-
-## Українською
-
-Lag тримає в пам'яті останні хвилини того, що відбувається на екрані. Коли стається щось варте збереження, натискаєте гарячу клавішу, і Lag зберігає останні секунди чи хвилини як кліп. На диск нічого не пишеться, доки ви не збережете.
-
-Версія 2.0 переписана на Rust; 1.x була на C# з Avalonia. Налаштування, кліпи й гарячі клавіші переходять автоматично. На тому самому ПК з тими самими налаштуваннями (запис буфера робочого столу на 165 fps) 2.0 відкриває вікно за 1,7 с замість 2,7 с, бере приблизно на чверть менше процесора й пам'яті і встановлюється як 27 файлів замість 1101.
-
-### Можливості
-
-| | |
-|---|---|
-| Буфер повтору | Кільцевий буфер в оперативній пам'яті. Глобальна гаряча клавіша зберігає останні N секунд або хвилин. Буфер можна поставити на паузу кнопкою чи клавішею, і пауза не потрапляє в кліпи. |
-| Захоплення | Windows Graphics Capture вікна гри або цілого монітора, зі змінною частотою кадрів і справжньою позначкою часу на кожному кадрі. |
-| Кодування | H.264 або HEVC на NVENC (NVIDIA), AMF (AMD) чи QSV (Intel). Без апаратного кодека Lag переходить на x264 на процесорі. Відеокарту перевіряє і кодек обирає сам. |
-| Визначення гри | Впізнає ігри за списком, який Windows веде для Game Bar, і за папками лаунчерів (Steam, Epic, GOG, Ubisoft, EA, Riot, Xbox). Гра, якої немає в жодному списку, зараховується, якщо вона справді на весь екран і стабільно навантажує відеокарту. Застосунки на кшталт Discord чи ChatGPT запис не перехоплять, а гра, запущена пізніше, забирає його за кілька секунд. Перемикання між грою й робочим столом не зупиняє буфер. |
-| Звук | Звук гри чи системи і мікрофон, окремими підписаними доріжками або одним міксом. Можна записувати лише вибрані програми, вмикати push-to-talk і чистити мікрофон шумозаглушенням RNNoise. |
-| Пресети | Продуктивність, Баланс і Якість, підібрані під вашу відеокарту, процесор і монітори. |
-| Оверлеї | Вебкамера (роздільність і 30 чи 60 fps на вибір) і показ клавіатури з мишею, обидва записуються в кліп. Монітор FPS / CPU / GPU / RAM видно на екрані, але в кліпи він не потрапляє. |
-| Бібліотека | Кліпи згруповані за датою, з фільтром за грою, пошуком і улюбленими. Мініатюри зберігають пропорції самого кліпу. |
-| Програвач | Побудований на mpv, з апаратним декодуванням. |
-| Редактор | Обрізка, вирізання середини, швидкість, кадрування й рефрейм (зокрема 9:16), поворот і віддзеркалення, текст і кольорові фільтри, експорт у відео або GIF. |
-| Монтаж | Кілька кліпів на одній смузі: кожен редагується окремо, ріжеться лезом, перетягується, і все експортується одним відео. Кнопка «Імпортувати» відкриває будь-який відеофайл, не лише кліпи Lag. |
-| Скріншоти | Окрема гаряча клавіша зберігає знімок екрана в бібліотеку. |
-| Вихід | Роздільність, частота кадрів, бітрейт, кодек, контейнер (`mp4`, `mkv`, `mov`) і відеоадаптер. |
-| Оновлення | Під час запуску Lag перевіряє GitHub Releases і тихо встановлює нові версії. |
-| Запуск | Може стартувати разом з Windows і одразу починати запис. Вікно пам'ятає розмір, який ви йому дали. |
-| Теми | Темна, світла, системна (за Windows) і GTA VI. Іконка програми змінюється разом з темою. |
-| Мови | 17 |
-
-### Встановлення
-
-1. Відкрийте [Releases](../../releases).
-2. Завантажте `Lag-win-Setup.exe` з останнього релізу.
-3. Запустіть. Майстер встановлення спитає папку й мову.
-
-Далі оновлення завантажуються й ставляться самі. Якщо у вас 1.x, інсталятор 2.0 прибере старі файли .NET, а налаштування й кліпи залишаться на місці.
-
-До кожного релізу також додано портативну версію `Lag-win-Portable.zip`. Вона сама не оновлюється.
-
-> **Windows SmartScreen:** інсталятор поки без цифрового підпису, тож при першому запуску Windows може назвати його нерозпізнаною програмою. Натисніть «Докладніше», потім «Виконати все одно». Кожен реліз зібраний з коду цього репозиторію.
 
 ### Збірка з коду
 
@@ -174,7 +128,7 @@ FFmpeg і модель RNNoise вже є в репозиторії. Через `
 ```bash
 git clone https://github.com/shkbb/Lag.git
 cd Lag/lag-rs
-cargo build --release -p lag-app
+cargo build --locked --release -p lag-app -p lag-update
 ```
 
 Програма з'явиться в `lag-rs/target/release/Lag.exe`. Скрипт збірки кладе поруч DLL FFmpeg і libmpv, а також `ffmpeg/` і `rnnoise/`, тож запускати можна звідти.
@@ -182,11 +136,12 @@ cargo build --release -p lag-app
 Щоб зробити інсталятор і портативний zip, встановіть [Inno Setup 6](https://jrsoftware.org/isinfo.php) і запустіть:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File lag-rs\tools\package.ps1 -Version 2.0.0 -Installer -Portable
+powershell -ExecutionPolicy Bypass -File .\tools\package.ps1 -Version 2.2.4 -Installer -Portable
 ```
 
 Скрипт перевіряє, що всі потрібні файли на місці, прибирає налагоджувальну інформацію з `Lag.exe` для релізу і кладе `Lag-win-Setup.exe` та `Lag-win-Portable.zip` в `installer/Output/`.
 
-### Ліцензія
 
-GNU General Public License v3.0. Деталі у файлі [`LICENSE`](LICENSE).
+## License / Ліцензія
+
+[GNU General Public License v3.0](LICENSE)

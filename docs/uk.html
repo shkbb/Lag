@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="uk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lag — Запис повторів для Windows</title>
+<meta name="description" content="Збережи від 30 секунд до 15 хвилин гри клавішами Alt + F10. Обрізай та експортуй кліпи на своєму ПК. Безкоштовно, з відкритим кодом.">
+<link rel="alternate" hreflang="en" href="https://shkbb.github.io/Lag/">
+<link rel="alternate" hreflang="uk" href="https://shkbb.github.io/Lag/uk.html">
+<meta property="og:image" content="https://shkbb.github.io/Lag/media/social.jpg">
+<meta property="og:title" content="Lag — Запис повторів для Windows">
+<meta property="og:description" content="Збережи від 30 секунд до 15 хвилин гри клавішами Alt + F10. Обрізай та експортуй кліпи на своєму ПК. Безкоштовно, з відкритим кодом.">
+<link rel="icon" href="media/lag.png">
+<link rel="stylesheet" href="style.css">
+<script defer src="app.js"></script>
+<header><div class="wrap bar">
+<a class="brand" href="./uk.html"><img src="media/lag.png" alt="" width="36" height="36">Lag</a>
+<nav><a href="#record">Запис</a><a href="#faq">Запитання</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
+<a lang="en" href="./">English</a></nav>
+</div></header>
+<main>
+<section class="wrap hero">
+<div class="intro">
+<div class="eyebrow">Запис повторів для Windows</div>
+<h1>Збережи останні<br><em id="time">2 хвилини.</em></h1>
+<p>Увімкни запис перед грою. Коли захочеш зберегти момент, натисни <span style="white-space:nowrap"><kbd>Alt</kbd> + <kbd>F10</kbd></span> <span>для збереження кліпу.</span></p>
+<div class="timeline" role="group" aria-label="Перегляд тривалості повтору">
+<div class="ruler"></div>
+<button data-index="0" aria-pressed="false">30 с</button><button data-index="1" aria-pressed="false">1 хв</button><button data-index="2" aria-pressed="true">2 хв</button><button data-index="3" aria-pressed="false">5 хв</button><button data-index="4" aria-pressed="false">10 хв</button><button data-index="5" aria-pressed="false">15 хв</button>
+</div>
+<a class="download" href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Setup.exe"><span aria-hidden="true">↓</span>Завантажити для Windows</a>
+<div class="sub">Безкоштовно · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">Portable ZIP</a></div>
+</div>
+<div class="viewer">
+<a href="media/dark.webp" id="zoom"><img id="library" width="1050" height="710" fetchpriority="high" src="media/dark.webp" alt="Шість ігрових кадрів у бібліотеці Lag. Відкрити в повному розмірі."></a>
+<div class="switch" role="group" aria-label="Перегляд тем">
+<button aria-pressed="true" data-theme="dark">Темна</button><button aria-pressed="false" data-theme="light">Світла</button><button aria-pressed="false" data-theme="neon">GTA VI</button>
+</div>
+</div>
+</section>
+<div class="pad" id="record">
+<section class="wrap feature">
+<div><h2>Збережи раунд.<br>Пропусти решту.</h2>
+<p>Lag тримає повтор в оперативній пам’яті. Нові кадри поступово замінюють старі. Файл у бібліотеці з’являється, коли ти зберігаєш момент.</p>
+<p>Вибери вікно гри або весь екран. На час перерви постав запис на паузу, і перерва не потрапить у кліп.</p></div>
+<figure><img src="media/presets.webp" width="840" height="620" loading="lazy" alt="Профілі відео та тривалість повтору"><button class="play" data-clip="presets" aria-pressed="false">Відтворити демо</button></figure></section>
+<section class="wrap feature reverse"><div>
+<h2>Окрема доріжка<br>для мікрофона.</h2>
+<p>Запиши гру й мікрофон на різні доріжки. Якщо розмова стала особистою, під час монтажу можна прибрати голос і залишити звук гри.</p>
+<p>Вибери програми для запису звуку, увімкни мікрофон за кнопкою або прибери фоновий шум за допомогою RNNoise.</p></div>
+<figure><img src="media/audio.webp" width="840" height="620" loading="lazy" alt="Джерела звуку й окремі доріжки"><button class="play" data-clip="audio" aria-pressed="false">Відтворити демо</button></figure></section>
+</div>
+<section class="wrap qa" id="faq"><h2>Перед грою</h2><div>
+<details><summary>Який ПК потрібен?</summary><p>Windows 10 версії 1903 або новішої чи Windows 11 на x64. Lag перевіряє наявність NVIDIA NVENC, AMD AMF та Intel Quick Sync. Також доступне кодування H.264 на процесорі.</p></details>
+<details><summary>Де зберігаються кліпи?</summary><p>Вибери локальну папку в налаштуваннях. Для запису акаунт не потрібен. За бажанням під’єднай Google Drive, щоб завантажувати кліпи у власне сховище.</p></details>
+<details><summary>Як поділитися моментом?</summary><p>Відкрий кліп у редакторі, виріж зайве й експортуй відео чи GIF. Можна обрізати кадр до 9:16, додати текст або зібрати кілька кліпів у монтаж.</p></details>
+<details><summary>Інсталятор чи portable ZIP?</summary><p>Встановлена програма оновлюється автоматично. Для портативної версії розпакуй весь архів і запусти Lag.exe. Для оновлення завантаж свіжий ZIP.</p></details>
+</div></section></main>
+<footer><div class="wrap bar"><b>Lag</b><nav><a href="https://github.com/shkbb/Lag/releases">Релізи</a><a href="https://github.com/shkbb/Lag/issues">Звернення</a><a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Приватність</a><a href="https://github.com/shkbb/Lag/blob/main/LICENSE">GPL v3</a></nav></div></footer>
+</html>
