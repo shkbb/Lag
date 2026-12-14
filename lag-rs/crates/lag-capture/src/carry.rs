@@ -93,7 +93,11 @@ impl CarryOverSegment {
                     .iter()
                     .filter_map(|t| {
                         let kept: Vec<_> = t.packets.iter().filter(|p| p.pts_us >= new_start).cloned().collect();
-                        (!kept.is_empty()).then(|| CarryAudioTrack { packets: kept, ..t.clone() })
+                        (!kept.is_empty()).then(|| CarryAudioTrack {
+                            spec: t.spec.clone(),
+                            packets: kept,
+                            title: t.title.clone(),
+                        })
                     })
                     .collect();
                 Trimmed::New(CarryOverSegment { video, audio, ..self.clone_meta() })
@@ -172,18 +176,23 @@ pub fn merge_audio(head: &[OwnedAudioTrack], live: &[OwnedAudioTrack], offset_us
     let mut merged: Vec<OwnedAudioTrack> = Vec::with_capacity(live.len().max(head.len()));
     let mut used_head = vec![false; head.len()];
     for l in live {
-        let shifted = shift(&l.packets, offset_us);
+        let shifted = l.packets.iter().map(|p| p.shifted(offset_us));
         let h = head.iter().enumerate().find(|(i, h)| {
             !used_head[*i] && h.title.eq_ignore_ascii_case(&l.title) && can_concat_audio(&h.spec, &l.spec)
         });
         match h {
             Some((i, h)) => {
                 used_head[i] = true;
-                let mut packets = h.packets.clone();
+                let mut packets = Vec::with_capacity(h.packets.len() + l.packets.len());
+                packets.extend_from_slice(&h.packets);
                 packets.extend(shifted);
                 merged.push(OwnedAudioTrack { spec: l.spec.clone(), packets, title: l.title.clone() });
             }
-            None => merged.push(OwnedAudioTrack { packets: shifted, ..l.clone() }),
+            None => merged.push(OwnedAudioTrack {
+                spec: l.spec.clone(),
+                packets: shifted.collect(),
+                title: l.title.clone(),
+            }),
         }
     }
     // Carried-only tracks (see module docs): kept, after the live ones, so track order stays stable.

@@ -105,6 +105,7 @@ struct Runtime {
     last_target: RefCell<Option<(bool, String)>>,
     last_game_exe: RefCell<Option<String>>,
     ticker: Timer,
+    corners: Timer,
     watchdog: Timer,
     /// Current status as (resource key, optional argument) so a language change can re-translate it.
     status_src: RefCell<(String, Option<String>)>,
@@ -474,6 +475,7 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
         last_target: RefCell::default(),
         last_game_exe: RefCell::default(),
         ticker: Timer::default(),
+        corners: Timer::default(),
         watchdog: Timer::default(),
         status_src: RefCell::new(("Status_Ready".into(), None)),
     });
@@ -589,19 +591,14 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
     // tray, so a one-shot at startup found no window and the corners stayed square. Re-apply until it sticks
     // (cheap check, stops itself), and on every show from the tray.
     {
-        let weak = ui.as_weak();
-        let corners = Rc::new(Timer::default());
-        let keep = corners.clone();
-        corners.start(TimerMode::Repeated, Duration::from_millis(250), move || {
-            let _ = &keep;
-            if let Some(ui) = weak.upgrade() {
-                if ui.window().is_visible() && apply_round_corners(&ui) {
-                    install_resize_border(&ui);
-                    keep.stop();
-                }
+        let weak = Rc::downgrade(&runtime);
+        runtime.corners.start(TimerMode::Repeated, Duration::from_millis(250), move || {
+            let Some(runtime) = weak.upgrade() else { return };
+            let Some(ui) = runtime.ui.upgrade() else { return };
+            if !ui.window().is_visible() || (apply_round_corners(&ui) && install_resize_border(&ui)) {
+                runtime.corners.stop();
             }
         });
-        std::mem::forget(corners); // lives for the app; stopped once applied
     }
     let weak = ui.as_weak();
     vm.on_show_main_window(move || {
@@ -612,6 +609,7 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
             ui.window().set_minimized(false);
             crate::shell::window_geometry::apply_state(&ui);
             apply_round_corners(&ui);
+            install_resize_border(&ui);
             if let Some(hwnd) = nofocus::hwnd(ui.window()) {
                 unsafe {
                     let _ = ShowWindow(hwnd, SW_RESTORE);

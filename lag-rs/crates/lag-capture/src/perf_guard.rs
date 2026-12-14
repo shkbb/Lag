@@ -1,13 +1,6 @@
-//! Port of `Services/PerformanceGuard.cs`: keep capture/encode running at full speed while a game owns
-//! the foreground and the GPU.
-//!
-//! 1. Opt OUT of Windows 11 power throttling (EcoQoS) for this process.
-//! 2. Raise the process' GPU scheduling priority class (D3DKMT): Realtime (admin only), else High, else
-//!    AboveNormal. Without it a game at 100% GPU starves our NVENC submissions (measured 2026-11-16 on CS2:
-//!    11-25 ms per frame and multi-second stalls, ~22 fps recorded).
-//!
-//! In C# the app called this once at startup; here the engine calls [`apply_once`] when it is armed, so every
-//! user of the engine gets it.
+//! Keep the power-throttling opt-out. Leave GPU scheduling to Windows by default.
+//! For recording starvation under full GPU load, LAG_GPU_PRIORITY=above-normal
+//! requests class 3. The legacy mode reproduces the previous 5 -> 4 -> 3 policy.
 
 use std::sync::Once;
 use windows::core::{s, w};
@@ -39,6 +32,15 @@ fn apply() {
             log::info!("[PerformanceGuard] power throttling opt-out failed: {}", e.message());
         }
 
+        let classes: &[i32] = match std::env::var("LAG_GPU_PRIORITY").as_deref() {
+            Ok("above-normal") => &[3],
+            Ok("legacy") => &[5, 4, 3],
+            _ => {
+                log::info!("[PerformanceGuard] GPU scheduling priority unchanged (system default).");
+                return;
+            }
+        };
+
         // gdi32!D3DKMTSetProcessSchedulingPriorityClass, resolved at runtime (not in the MinGW import libs).
         type SetPrio = unsafe extern "system" fn(HANDLE, i32) -> i32;
         let set: Option<SetPrio> = LoadLibraryW(w!("gdi32.dll"))
@@ -50,7 +52,7 @@ fn apply() {
             return;
         };
         // 5 = Realtime (needs admin), 4 = High, 3 = AboveNormal.
-        for cls in [5, 4, 3] {
+        for &cls in classes {
             if set(GetCurrentProcess(), cls) == 0 {
                 log::info!("[PerformanceGuard] GPU scheduling priority class set to {cls}.");
                 return;

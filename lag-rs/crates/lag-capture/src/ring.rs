@@ -20,6 +20,7 @@ const MAX_LEAD_US: i64 = 3_000_000;
 
 struct Inner {
     packets: VecDeque<EncodedPacket>,
+    payload_bytes: usize,
     /// Sequence number of `packets[0]`.
     head_seq: u64,
     /// Sequence numbers of keyframes still in `packets`, oldest first.
@@ -45,7 +46,12 @@ impl PacketRing {
     pub fn new(buffer_seconds: f64) -> Self {
         Self {
             buffer_us: (buffer_seconds.max(5.0) * 1_000_000.0) as i64,
-            inner: Mutex::new(Inner { packets: VecDeque::new(), head_seq: 0, keyframes: VecDeque::new() }),
+            inner: Mutex::new(Inner {
+                packets: VecDeque::new(),
+                payload_bytes: 0,
+                head_seq: 0,
+                keyframes: VecDeque::new(),
+            }),
         }
     }
 
@@ -81,7 +87,7 @@ impl PacketRing {
 
     /// Total bytes held (for memory diagnostics).
     pub fn bytes(&self) -> usize {
-        self.lock().packets.iter().map(|p| p.data.len()).sum()
+        self.lock().payload_bytes
     }
 
     pub fn add(&self, packet: EncodedPacket) {
@@ -91,6 +97,7 @@ impl PacketRing {
         if packet.is_keyframe {
             g.keyframes.push_back(seq);
         }
+        g.payload_bytes += packet.data.len();
         g.packets.push_back(packet);
         // Drop the oldest keyframe segment while the NEXT keyframe already covers the cutoff.
         while g.keyframes.len() >= 2 {
@@ -100,7 +107,8 @@ impl PacketRing {
             }
             g.keyframes.pop_front();
             let drop = (second - g.head_seq) as usize;
-            g.packets.drain(..drop);
+            let removed: usize = g.packets.drain(..drop).map(|p| p.data.len()).sum();
+            g.payload_bytes -= removed;
             g.head_seq = second;
         }
     }
@@ -184,6 +192,7 @@ impl PacketRing {
         let mut g = self.lock();
         let next = g.next_seq();
         g.packets.clear();
+        g.payload_bytes = 0;
         g.keyframes.clear();
         g.head_seq = next;
     }
@@ -288,7 +297,9 @@ mod tests {
     #[test]
     fn clear_then_reuse() {
         let r = filled();
+        assert_eq!(r.bytes(), r.len() * 4);
         r.clear();
+        assert_eq!(r.bytes(), 0);
         assert!(r.is_empty());
         r.add(pkt(0, true));
         r.add(pkt(10, false));

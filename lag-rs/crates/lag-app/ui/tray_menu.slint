@@ -14,7 +14,9 @@ export component TrayMenuWindow inherits Window {
     in property <string> theme-mode: "dark";
     changed theme-mode => { Theme.mode = root.theme-mode; }
     init => { Theme.mode = root.theme-mode; }
-    callback activate(int); // 0 save replay, 1 open library, 2 open, 3 exit, 4 back to Lag's own interface
+    callback activate(int); // 0 save replay, 1 library, 2 open, 3 exit, 4 default UI, 5 start, 6 stop
+    in property <bool> recording;
+    in property <bool> starting;
     // a custom interface theme is active: the way back must always exist (the theme may have no Settings page)
     in property <bool> custom-theme: false;
 
@@ -26,6 +28,12 @@ export component TrayMenuWindow inherits Window {
         layout := VerticalLayout {
             padding: Theme.menu-flyout-presenter-theme-padding;
             spacing: 2px;
+            LagMenuItem {
+                text: root.starting ? Tr.t("Status_Starting", Tr.rev)
+                    : root.recording ? Tr.t("Btn_StopRecording", Tr.rev) : Tr.t("Btn_StartRecording", Tr.rev);
+                enabled: !root.starting;
+                clicked => { root.activate(root.recording ? 6 : 5); }
+            }
             LagMenuItem { text: Tr.t("Tray_SaveReplay", Tr.rev); clicked => { root.activate(0); } }
             LagMenuItem { text: Tr.t("Tray_OpenLibrary", Tr.rev); clicked => { root.activate(1); } }
             LagMenuSeparator { }
