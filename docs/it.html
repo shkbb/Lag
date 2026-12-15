@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lag — Replay istantanei per Windows</title>
+<meta name="description" content="Con Alt + F10 salva da 30 secondi a 15 minuti di gioco. Taglia ed esporta le clip sul tuo PC. Gratis e open source.">
+<link rel="canonical" href="https://shkbb.github.io/Lag/it.html">
+<link rel="alternate" hreflang="x-default" href="https://shkbb.github.io/Lag/">
+<link rel="alternate" hreflang="en" href="https://shkbb.github.io/Lag/en.html">
+<link rel="alternate" hreflang="uk" href="https://shkbb.github.io/Lag/uk.html">
+<link rel="alternate" hreflang="de" href="https://shkbb.github.io/Lag/de.html">
+<link rel="alternate" hreflang="fr" href="https://shkbb.github.io/Lag/fr.html">
+<link rel="alternate" hreflang="be" href="https://shkbb.github.io/Lag/be.html">
+<link rel="alternate" hreflang="lt" href="https://shkbb.github.io/Lag/lt.html">
+<link rel="alternate" hreflang="et" href="https://shkbb.github.io/Lag/et.html">
+<link rel="alternate" hreflang="lv" href="https://shkbb.github.io/Lag/lv.html">
+<link rel="alternate" hreflang="fi" href="https://shkbb.github.io/Lag/fi.html">
+<link rel="alternate" hreflang="sv" href="https://shkbb.github.io/Lag/sv.html">
+<link rel="alternate" hreflang="no" href="https://shkbb.github.io/Lag/no.html">
+<link rel="alternate" hreflang="da" href="https://shkbb.github.io/Lag/da.html">
+<link rel="alternate" hreflang="nl" href="https://shkbb.github.io/Lag/nl.html">
+<link rel="alternate" hreflang="it" href="https://shkbb.github.io/Lag/it.html">
+<link rel="alternate" hreflang="es" href="https://shkbb.github.io/Lag/es.html">
+<link rel="alternate" hreflang="pt" href="https://shkbb.github.io/Lag/pt.html">
+<link rel="alternate" hreflang="ja" href="https://shkbb.github.io/Lag/ja.html">
+<meta property="og:image" content="https://shkbb.github.io/Lag/media/social.jpg">
+<meta property="og:title" content="Lag — Replay istantanei per Windows">
+<meta property="og:description" content="Con Alt + F10 salva da 30 secondi a 15 minuti di gioco. Taglia ed esporta le clip sul tuo PC. Gratis e open source.">
+<link rel="icon" href="media/lag.png">
+<link rel="stylesheet" href="style.css?v=17">
+<script defer src="app.js?v=17"></script>
+<header><div class="wrap bar">
+<a class="brand" href="it.html"><img src="media/lag.png" alt="" width="36" height="36">Lag</a>
+<nav><a href="#record">Registrazione</a><a href="#faq">Domande frequenti</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
+<details class="languages">
+<summary aria-label="Lingua · Italiano">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
+<span>Italiano</span><b>IT</b></summary>
+<div><a href="./" data-lang="">Lingua del browser</a>
+<a href="en.html" lang="en" hreflang="en" data-lang="en">English</a>
+<a href="uk.html" lang="uk" hreflang="uk" data-lang="uk">Українська</a>
+<a href="de.html" lang="de" hreflang="de" data-lang="de">Deutsch</a>
+<a href="fr.html" lang="fr" hreflang="fr" data-lang="fr">Français</a>
+<a href="be.html" lang="be" hreflang="be" data-lang="be">Беларуская</a>
+<a href="lt.html" lang="lt" hreflang="lt" data-lang="lt">Lietuvių</a>
+<a href="et.html" lang="et" hreflang="et" data-lang="et">Eesti</a>
+<a href="lv.html" lang="lv" hreflang="lv" data-lang="lv">Latviešu</a>
+<a href="fi.html" lang="fi" hreflang="fi" data-lang="fi">Suomi</a>
+<a href="sv.html" lang="sv" hreflang="sv" data-lang="sv">Svenska</a>
+<a href="no.html" lang="no" hreflang="no" data-lang="no">Norsk</a>
+<a href="da.html" lang="da" hreflang="da" data-lang="da">Dansk</a>
+<a href="nl.html" lang="nl" hreflang="nl" data-lang="nl">Nederlands</a>
+<a href="it.html" lang="it" hreflang="it" data-lang="it" aria-current="page">Italiano</a>
+<a href="es.html" lang="es" hreflang="es" data-lang="es">Español</a>
+<a href="pt.html" lang="pt" hreflang="pt" data-lang="pt">Português</a>
+<a href="ja.html" lang="ja" hreflang="ja" data-lang="ja">日本語</a></div></details></nav>
+</div></header>
+<main>
+<section class="wrap hero">
+<div class="intro">
+<div class="eyebrow">Replay istantanei per Windows</div>
+<h1 aria-live="polite"><span>Salva gli ultimi</span><br><em id="time">2 minuti.</em></h1>
+<p>Avvia la registrazione prima di giocare. Quando vuoi conservare un momento, premi <span class="hotkey"><kbd>Alt</kbd> + <kbd>F10</kbd></span>.</p>
+<div class="timeline" role="group" aria-label="Durata del replay">
+<div class="ruler"></div>
+<button data-index="0" data-lead="Salva gli ultimi" data-time="30 secondi." aria-pressed="false" aria-label="30 secondi">30 s</button>
+<button data-index="1" data-lead="Salva l’ultimo" data-time="minuto." aria-pressed="false" aria-label="minuto">1 min</button>
+<button data-index="2" data-lead="Salva gli ultimi" data-time="2 minuti." aria-pressed="true" aria-label="2 minuti">2 min</button>
+<button data-index="3" data-lead="Salva gli ultimi" data-time="5 minuti." aria-pressed="false" aria-label="5 minuti">5 min</button>
+<button data-index="4" data-lead="Salva gli ultimi" data-time="10 minuti." aria-pressed="false" aria-label="10 minuti">10 min</button>
+<button data-index="5" data-lead="Salva gli ultimi" data-time="15 minuti." aria-pressed="false" aria-label="15 minuti">15 min</button>
+</div>
+<a class="download" href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Setup.exe"><span aria-hidden="true">↓</span>Scarica per Windows</a>
+<div class="sub">Gratis · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">ZIP portatile</a></div>
+</div>
+<div class="viewer">
+<a href="media/dark.webp" id="zoom"><img id="library" width="1050" height="710" fetchpriority="high" src="media/dark.webp" alt="Sei immagini di gioco nella raccolta di Lag. Apri a grandezza naturale."></a>
+<div class="switch" role="group" aria-label="Anteprima dei temi">
+<button aria-pressed="true" data-theme="dark">Scuro</button><button aria-pressed="false" data-theme="light">Chiaro</button><button aria-pressed="false" data-theme="neon">GTA VI</button>
+</div></div></section>
+<div class="pad" id="record">
+<section class="wrap feature">
+<div><h2>Salva solo il round che conta.</h2>
+<p>Lag conserva gli ultimi minuti di gioco in memoria. I nuovi fotogrammi sostituiscono quelli più vecchi. Solo le clip che salvi diventano file nella raccolta.</p>
+<p>Registra una finestra o tutto lo schermo. Metti in pausa la registrazione durante una pausa per escluderla dalla clip.</p></div>
+<figure><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="media/presets.webp">
+<img src="media/presets.gif" width="840" height="620" loading="lazy" alt="Profili video e durata del replay">
+</picture></figure></section>
+<section class="wrap feature reverse">
+<div><h2>Una traccia per il microfono.</h2>
+<p>Registra il gioco e il microfono su tracce separate. Se una conversazione diventa privata, puoi rimuoverla durante il montaggio e mantenere l’audio del gioco.</p>
+<p>Scegli le app da registrare, attiva il microfono con un tasto o riduci il rumore di fondo con RNNoise.</p></div>
+<figure><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="media/audio.webp">
+<img src="media/audio.gif" width="840" height="620" loading="lazy" alt="Sorgenti audio e tracce separate">
+</picture></figure></section>
+</div>
+<section class="wrap qa" id="faq"><h2>Prima di giocare</h2><div>
+<details><summary>Che PC mi serve?</summary><p>Windows 10 dalla versione 1903 o Windows 11 su x64. Lag verifica la disponibilità di NVIDIA NVENC, AMD AMF e Intel Quick Sync. Puoi anche codificare in H.264 con la CPU.</p></details>
+<details><summary>Dove trovo le clip?</summary><p>Scegli una cartella locale nelle impostazioni. Non serve un account. Se colleghi Google Drive, puoi anche caricare le clip nel tuo spazio personale.</p></details>
+<details><summary>Come condivido una clip?</summary><p>Apri la clip nell’editor, elimina i tempi morti ed esporta un video o una GIF. Puoi ritagliare l’inquadratura in 9:16, aggiungere testo e unire più clip.</p></details>
+<details><summary>Programma di installazione o ZIP?</summary><p>La versione installata si aggiorna automaticamente. Per quella portatile, estrai tutto il contenuto dello ZIP prima di aprire Lag.exe. Per aggiornarla scarica il nuovo ZIP.</p></details>
+</div></section></main>
+<footer><div class="wrap bar"><b>Lag</b><nav><a href="https://github.com/shkbb/Lag/releases">Versioni</a><a href="https://github.com/shkbb/Lag/issues">Segnala un problema</a><a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/shkbb/Lag/blob/main/LICENSE">GPL v3</a></nav></div></footer>
+</html>

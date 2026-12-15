@@ -2,30 +2,90 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<script>
+(() => {
+  const supported = 'en uk de fr be lt et lv fi sv no da nl it es pt ja'.split(' ');
+  let chosen;
+  try { chosen = localStorage.getItem('lag.language'); } catch {}
+  if (!supported.includes(chosen)) {
+    for (const tag of navigator.languages || [navigator.language]) {
+      const code = tag.toLowerCase().split(/[-_]/)[0];
+      const language = ['nb','nn'].includes(code) ? 'no' : code;
+      if (supported.includes(language)) { chosen = language; break; }
+    }
+  }
+  if (supported.includes(chosen) && chosen !== 'en') {
+    location.replace(chosen + '.html' + location.search + location.hash);
+  }
+})();
+</script>
 <title>Lag — Instant replay for Windows</title>
-<meta name="description" content="Save the last 30 seconds to 15 minutes of gameplay with Alt + F10. Trim the clip and export it on your PC. Free and open source.">
-<link rel="alternate" hreflang="en" href="https://shkbb.github.io/Lag/">
+<meta name="description" content="Save the last 30 seconds to 15 minutes of gameplay with Alt + F10. Trim and export clips on your PC. Free and open source.">
+<link rel="canonical" href="https://shkbb.github.io/Lag/en.html">
+<link rel="alternate" hreflang="x-default" href="https://shkbb.github.io/Lag/">
+<link rel="alternate" hreflang="en" href="https://shkbb.github.io/Lag/en.html">
 <link rel="alternate" hreflang="uk" href="https://shkbb.github.io/Lag/uk.html">
+<link rel="alternate" hreflang="de" href="https://shkbb.github.io/Lag/de.html">
+<link rel="alternate" hreflang="fr" href="https://shkbb.github.io/Lag/fr.html">
+<link rel="alternate" hreflang="be" href="https://shkbb.github.io/Lag/be.html">
+<link rel="alternate" hreflang="lt" href="https://shkbb.github.io/Lag/lt.html">
+<link rel="alternate" hreflang="et" href="https://shkbb.github.io/Lag/et.html">
+<link rel="alternate" hreflang="lv" href="https://shkbb.github.io/Lag/lv.html">
+<link rel="alternate" hreflang="fi" href="https://shkbb.github.io/Lag/fi.html">
+<link rel="alternate" hreflang="sv" href="https://shkbb.github.io/Lag/sv.html">
+<link rel="alternate" hreflang="no" href="https://shkbb.github.io/Lag/no.html">
+<link rel="alternate" hreflang="da" href="https://shkbb.github.io/Lag/da.html">
+<link rel="alternate" hreflang="nl" href="https://shkbb.github.io/Lag/nl.html">
+<link rel="alternate" hreflang="it" href="https://shkbb.github.io/Lag/it.html">
+<link rel="alternate" hreflang="es" href="https://shkbb.github.io/Lag/es.html">
+<link rel="alternate" hreflang="pt" href="https://shkbb.github.io/Lag/pt.html">
+<link rel="alternate" hreflang="ja" href="https://shkbb.github.io/Lag/ja.html">
 <meta property="og:image" content="https://shkbb.github.io/Lag/media/social.jpg">
 <meta property="og:title" content="Lag — Instant replay for Windows">
-<meta property="og:description" content="Save the last 30 seconds to 15 minutes of gameplay with Alt + F10. Trim the clip and export it on your PC. Free and open source.">
+<meta property="og:description" content="Save the last 30 seconds to 15 minutes of gameplay with Alt + F10. Trim and export clips on your PC. Free and open source.">
 <link rel="icon" href="media/lag.png">
-<link rel="stylesheet" href="style.css">
-<script defer src="app.js"></script>
+<link rel="stylesheet" href="style.css?v=17">
+<script defer src="app.js?v=17"></script>
 <header><div class="wrap bar">
-<a class="brand" href="./"><img src="media/lag.png" alt="" width="36" height="36">Lag</a>
+<a class="brand" href="en.html"><img src="media/lag.png" alt="" width="36" height="36">Lag</a>
 <nav><a href="#record">Recording</a><a href="#faq">FAQ</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
-<a lang="uk" href="uk.html">Українська</a></nav>
+<details class="languages">
+<summary aria-label="Language · English">
+<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
+<span>English</span><b>EN</b></summary>
+<div><a href="./" data-lang="">Browser language</a>
+<a href="en.html" lang="en" hreflang="en" data-lang="en" aria-current="page">English</a>
+<a href="uk.html" lang="uk" hreflang="uk" data-lang="uk">Українська</a>
+<a href="de.html" lang="de" hreflang="de" data-lang="de">Deutsch</a>
+<a href="fr.html" lang="fr" hreflang="fr" data-lang="fr">Français</a>
+<a href="be.html" lang="be" hreflang="be" data-lang="be">Беларуская</a>
+<a href="lt.html" lang="lt" hreflang="lt" data-lang="lt">Lietuvių</a>
+<a href="et.html" lang="et" hreflang="et" data-lang="et">Eesti</a>
+<a href="lv.html" lang="lv" hreflang="lv" data-lang="lv">Latviešu</a>
+<a href="fi.html" lang="fi" hreflang="fi" data-lang="fi">Suomi</a>
+<a href="sv.html" lang="sv" hreflang="sv" data-lang="sv">Svenska</a>
+<a href="no.html" lang="no" hreflang="no" data-lang="no">Norsk</a>
+<a href="da.html" lang="da" hreflang="da" data-lang="da">Dansk</a>
+<a href="nl.html" lang="nl" hreflang="nl" data-lang="nl">Nederlands</a>
+<a href="it.html" lang="it" hreflang="it" data-lang="it">Italiano</a>
+<a href="es.html" lang="es" hreflang="es" data-lang="es">Español</a>
+<a href="pt.html" lang="pt" hreflang="pt" data-lang="pt">Português</a>
+<a href="ja.html" lang="ja" hreflang="ja" data-lang="ja">日本語</a></div></details></nav>
 </div></header>
 <main>
 <section class="wrap hero">
 <div class="intro">
 <div class="eyebrow">Instant replay for Windows</div>
-<h1>Save the last<br><em id="time">2 minutes.</em></h1>
-<p>Start recording before you play. When something worth keeping happens, press <span style="white-space:nowrap"><kbd>Alt</kbd> + <kbd>F10</kbd></span> <span>to save a clip.</span></p>
-<div class="timeline" role="group" aria-label="Preview replay lengths">
+<h1 aria-live="polite"><span>Save the last</span><br><em id="time">2 minutes.</em></h1>
+<p>Start recording before you play. When something worth keeping happens, press <span class="hotkey"><kbd>Alt</kbd> + <kbd>F10</kbd></span> to save a clip.</p>
+<div class="timeline" role="group" aria-label="Replay length">
 <div class="ruler"></div>
-<button data-index="0" aria-pressed="false">30s</button><button data-index="1" aria-pressed="false">1m</button><button data-index="2" aria-pressed="true">2m</button><button data-index="3" aria-pressed="false">5m</button><button data-index="4" aria-pressed="false">10m</button><button data-index="5" aria-pressed="false">15m</button>
+<button data-index="0" data-lead="Save the last" data-time="30 seconds." aria-pressed="false" aria-label="30 seconds">30s</button>
+<button data-index="1" data-lead="Save the last" data-time="1 minute." aria-pressed="false" aria-label="1 minute">1m</button>
+<button data-index="2" data-lead="Save the last" data-time="2 minutes." aria-pressed="true" aria-label="2 minutes">2m</button>
+<button data-index="3" data-lead="Save the last" data-time="5 minutes." aria-pressed="false" aria-label="5 minutes">5m</button>
+<button data-index="4" data-lead="Save the last" data-time="10 minutes." aria-pressed="false" aria-label="10 minutes">10m</button>
+<button data-index="5" data-lead="Save the last" data-time="15 minutes." aria-pressed="false" aria-label="15 minutes">15m</button>
 </div>
 <a class="download" href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Setup.exe"><span aria-hidden="true">↓</span>Download for Windows</a>
 <div class="sub">Free · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">Portable ZIP</a></div>
@@ -34,20 +94,24 @@
 <a href="media/dark.webp" id="zoom"><img id="library" width="1050" height="710" fetchpriority="high" src="media/dark.webp" alt="Lag library with six game captures. Open full size."></a>
 <div class="switch" role="group" aria-label="Preview themes">
 <button aria-pressed="true" data-theme="dark">Dark</button><button aria-pressed="false" data-theme="light">Light</button><button aria-pressed="false" data-theme="neon">GTA VI</button>
-</div>
-</div>
-</section>
+</div></div></section>
 <div class="pad" id="record">
 <section class="wrap feature">
-<div><h2>Keep the round.<br>Skip the rest.</h2>
+<div><h2>Keep the round. Skip the rest.</h2>
 <p>Lag keeps a rolling recording in memory. Older frames drop out as you play. Only the moments you save become files in your library.</p>
 <p>Choose a window or an entire screen. Pause during a break and Lag leaves that gap out of the clip.</p></div>
-<figure><img src="media/presets.webp" width="840" height="620" loading="lazy" alt="Video presets and replay length in Lag"><button class="play" data-clip="presets" aria-pressed="false">Play demo</button></figure></section>
-<section class="wrap feature reverse"><div>
-<h2>Your mic gets<br>its own track.</h2>
+<figure><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="media/presets.webp">
+<img src="media/presets.gif" width="840" height="620" loading="lazy" alt="Video presets and replay length in Lag">
+</picture></figure></section>
+<section class="wrap feature reverse">
+<div><h2>Your mic gets its own track.</h2>
 <p>Record game audio and your microphone separately. If a conversation gets personal, you can leave your voice out of the edit and keep the game sound.</p>
 <p>Choose which apps to capture, turn on push-to-talk or use RNNoise to reduce background noise.</p></div>
-<figure><img src="media/audio.webp" width="840" height="620" loading="lazy" alt="Audio sources and separate tracks in Lag"><button class="play" data-clip="audio" aria-pressed="false">Play demo</button></figure></section>
+<figure><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="media/audio.webp">
+<img src="media/audio.gif" width="840" height="620" loading="lazy" alt="Audio sources and separate tracks in Lag">
+</picture></figure></section>
 </div>
 <section class="wrap qa" id="faq"><h2>Before you play</h2><div>
 <details><summary>What hardware do I need?</summary><p>Windows 10 version 1903 or later, or Windows 11, on x64. Lag checks for NVIDIA NVENC, AMD AMF and Intel Quick Sync. It can also encode H.264 on the CPU.</p></details>

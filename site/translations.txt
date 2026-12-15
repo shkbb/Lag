@@ -1,0 +1,203 @@
+en|Language|Browser language|Recording|FAQ|Instant replay for Windows|Save the last|30 seconds|1 minute|# minutes|s|m|Replay length
+Save the last 30 seconds to 15 minutes of gameplay with Alt + F10. Trim and export clips on your PC. Free and open source.|Start recording before you play. When something worth keeping happens, press @ to save a clip.|Download for Windows|Free|Portable ZIP
+Lag library with six game captures. Open full size.|Preview themes|Dark|Light
+Keep the round. Skip the rest.|Lag keeps a rolling recording in memory. Older frames drop out as you play. Only the moments you save become files in your library.|Choose a window or an entire screen. Pause during a break and Lag leaves that gap out of the clip.|Video presets and replay length in Lag
+Your mic gets its own track.|Record game audio and your microphone separately. If a conversation gets personal, you can leave your voice out of the edit and keep the game sound.|Choose which apps to capture, turn on push-to-talk or use RNNoise to reduce background noise.|Audio sources and separate tracks in Lag
+Before you play
+What hardware do I need?|Windows 10 version 1903 or later, or Windows 11, on x64. Lag checks for NVIDIA NVENC, AMD AMF and Intel Quick Sync. It can also encode H.264 on the CPU.
+Where are my clips stored?|You pick a local folder in Settings. No account is required. If you connect Google Drive, you can also upload clips to your own storage.
+How can I share a highlight?|Open the clip in the editor, cut out the wait and export a video or GIF. You can crop to 9:16, add text and join several clips in a montage.
+Installer or portable ZIP?|The installer sets up automatic updates. For a portable copy, extract the whole ZIP before opening Lag.exe. Download a new ZIP to update it.
+Releases|Issues|Privacy
+
+uk|Мова|Мова браузера|Запис|Запитання|Запис повторів для Windows|Збережи останні|30 секунд|1 хвилину|# хвилин| с| хв|Тривалість повтору
+Збережи від 30 секунд до 15 хвилин гри клавішами Alt + F10. Обрізай та експортуй кліпи на своєму ПК. Безкоштовно, з відкритим кодом.|Увімкни запис перед грою. Коли захочеш зберегти момент, натисни @.|Завантажити для Windows|Безкоштовно|Портативна версія ZIP
+Шість ігрових кадрів у бібліотеці Lag. Відкрити в повному розмірі.|Перегляд тем|Темна|Світла
+Збережи раунд. Пропусти решту.|Lag тримає повтор в оперативній пам’яті. Нові кадри поступово замінюють старі. Файл у бібліотеці з’являється, коли ти зберігаєш момент.|Вибери вікно або весь екран. Під час перерви постав запис на паузу, і перерва не потрапить у кліп.|Профілі відео та тривалість повтору
+Окрема доріжка для мікрофона.|Запиши гру й мікрофон на різні доріжки. Якщо розмова стала особистою, під час монтажу можна прибрати голос і залишити звук гри.|Вибери програми для запису звуку, увімкни мікрофон за кнопкою або прибери фоновий шум за допомогою RNNoise.|Джерела звуку й окремі доріжки
+Перед грою
+Який ПК потрібен?|Windows 10 версії 1903 або новішої чи Windows 11 на x64. Lag перевіряє наявність NVIDIA NVENC, AMD AMF та Intel Quick Sync. Також доступне кодування H.264 на процесорі.
+Де зберігаються кліпи?|Вибери локальну папку в налаштуваннях. Для запису акаунт не потрібен. За бажанням під’єднай Google Drive, щоб завантажувати кліпи у власне сховище.
+Як поділитися моментом?|Відкрий кліп у редакторі, виріж зайве й експортуй відео чи GIF. Можна обрізати кадр до 9:16, додати текст або зібрати кілька кліпів у монтаж.
+Інсталятор чи ZIP-архів?|Встановлена програма оновлюється автоматично. Для портативної версії розпакуй весь архів і запусти Lag.exe. Для оновлення завантаж свіжий ZIP.
+Релізи|Звернення|Приватність
+
+de|Sprache|Browsersprache|Aufnahme|FAQ|Spielclips für Windows|Sichere die letzten|30 Sekunden|1 Minute|# Minuten| s| min|Cliplänge
+Mit Alt + F10 speicherst du die letzten 30 Sekunden bis 15 Minuten deines Spiels. Schneide und exportiere Clips direkt auf deinem PC. Kostenlos und quelloffen.|Starte die Aufnahme vor dem Spiel. Ist gerade etwas passiert, das du behalten willst? Drücke @.|Für Windows herunterladen|Kostenlos|Portable ZIP-Datei
+Sechs Spielclips in der Lag-Bibliothek. In voller Größe öffnen.|Designs ansehen|Dunkel|Hell
+Nur die Runde, die zählt.|Lag hält die letzten Spielminuten im Arbeitsspeicher. Neue Bilder ersetzen ältere. Erst wenn du einen Clip speicherst, landet er als Datei in deiner Bibliothek.|Nimm ein Fenster oder den ganzen Bildschirm auf. Pausiere die Aufnahme in der Pause, damit sie im Clip nicht auftaucht.|Videoprofile und Cliplänge in Lag
+Eine eigene Spur fürs Mikrofon.|Nimm Spielton und Mikrofon getrennt auf. So kannst du ein privates Gespräch herausschneiden und den Spielton behalten.|Wähle die Apps für die Tonaufnahme, aktiviere Push-to-Talk oder reduziere Hintergrundgeräusche mit RNNoise.|Audioquellen und getrennte Tonspuren
+Vor dem Spiel
+Was brauche ich dafür?|Windows 10 ab Version 1903 oder Windows 11 auf x64. Lag sucht nach NVIDIA NVENC, AMD AMF und Intel Quick Sync. Auch H.264 über die CPU ist möglich.
+Wo landen meine Clips?|Den lokalen Ordner wählst du in den Einstellungen. Du brauchst kein Konto. Wenn du Google Drive verbindest, kannst du Clips auch in deinen eigenen Cloudspeicher hochladen.
+Wie teile ich einen Clip?|Öffne den Clip im Editor, kürze ihn und exportiere ihn als Video oder GIF. Du kannst ihn auf 9:16 zuschneiden, Text einfügen oder mehrere Clips verbinden.
+Installer oder ZIP-Datei?|Mit dem Installer bekommst du automatische Updates. Für die portable Version entpackst du die ganze ZIP-Datei und öffnest Lag.exe. Für ein Update lädst du die neue ZIP-Datei herunter.
+Versionen|Fehler melden|Datenschutz
+
+fr|Langue|Langue du navigateur|Enregistrement|FAQ|Capture de parties sous Windows|Garde les dernières|30 secondes|1 minute|# minutes| s| min|Durée du clip
+Enregistre les 30 dernières secondes ou jusqu’à 15 minutes de jeu avec Alt + F10. Coupe et exporte tes clips sur ton PC. Logiciel libre et gratuit.|Lance l’enregistrement avant de jouer. Tu viens de réussir un joli coup ? Appuie sur @ pour garder le clip.|Télécharger pour Windows|Gratuit|ZIP portable
+Six captures de jeu dans la bibliothèque Lag. Agrandir l’image.|Aperçu des thèmes|Sombre|Clair
+Garde la manche qui compte.|Lag conserve les dernières minutes de jeu en mémoire vive. Les nouvelles images remplacent les anciennes. Seuls les clips que tu sauvegardes deviennent des fichiers dans ta bibliothèque.|Capture une fenêtre ou tout l’écran. Si tu mets l’enregistrement en pause, ce passage sera absent du clip.|Profils vidéo et durée du clip
+Une piste pour ton micro.|Enregistre le son du jeu et ton micro sur deux pistes. Tu peux ainsi retirer une conversation privée au montage sans couper le son du jeu.|Choisis les applications à enregistrer, active le micro à la demande ou réduis le bruit de fond avec RNNoise.|Sources audio et pistes séparées
+Avant de jouer
+Quelle configuration faut-il ?|Windows 10 version 1903 ou ultérieure, ou Windows 11, sur x64. Lag détecte NVIDIA NVENC, AMD AMF et Intel Quick Sync. Le processeur peut aussi encoder en H.264.
+Où sont mes clips ?|Choisis un dossier local dans les paramètres. Aucun compte n’est nécessaire. Si tu connectes Google Drive, tu peux aussi y envoyer tes clips.
+Comment partager un extrait ?|Ouvre le clip dans l’éditeur, retire les temps morts et exporte une vidéo ou un GIF. Tu peux recadrer en 9:16, ajouter du texte et assembler plusieurs clips.
+Installation ou ZIP portable ?|La version installée se met à jour automatiquement. Pour la version portable, décompresse toute l’archive avant de lancer Lag.exe. Télécharge un nouveau ZIP pour la mettre à jour.
+Versions|Signaler un problème|Confidentialité
+
+be|Мова|Мова браўзера|Запіс|Пытанні|Запіс паўтораў для Windows|Захавай апошнія|30 секунд|1 хвіліну|# хвілін| с| хв|Працягласць паўтору
+Захавай ад 30 секунд да 15 хвілін гульні клавішамі Alt + F10. Абразай і экспартуй кліпы на сваім ПК. Бясплатна, з адкрытым кодам.|Уключы запіс перад гульнёй. Калі захочаш захаваць момант, націсні @.|Спампаваць для Windows|Бясплатна|Партатыўная версія ZIP
+Шэсць гульнявых кадраў у бібліятэцы Lag. Адкрыць у поўным памеры.|Прагляд тэм|Цёмная|Светлая
+Захавай раўнд без лішняга.|Lag трымае апошнія хвіліны гульні ў аператыўнай памяці. Новыя кадры замяняюць старыя. У бібліятэку трапляюць толькі тыя кліпы, якія ты захоўваеш.|Выберы акно або ўвесь экран. Пастаў запіс на паўзу падчас перапынку, каб ён не трапіў у кліп.|Профілі відэа і працягласць паўтору
+Асобная дарожка для мікрафона.|Запісвай гук гульні і мікрафон асобна. Пры мантажы можна прыбраць асабістую размову і пакінуць гук гульні.|Выберы праграмы для запісу гуку, уключай мікрафон клавішай або паменшы фонавы шум з дапамогай RNNoise.|Крыніцы гуку і асобныя дарожкі
+Перад гульнёй
+Які камп’ютар патрэбны?|Windows 10 версіі 1903 ці навейшай або Windows 11 на x64. Lag правярае наяўнасць NVIDIA NVENC, AMD AMF і Intel Quick Sync. Таксама можна кадаваць H.264 на працэсары.
+Дзе захоўваюцца кліпы?|Выберы лакальную папку ў наладах. Уліковы запіс не патрэбны. Калі падключыш Google Drive, зможаш загружаць кліпы ў сваё сховішча.
+Як падзяліцца момантам?|Адкрый кліп у рэдактары, выражы лішняе і экспартуй відэа ці GIF. Можна абрэзаць кадр да 9:16, дадаць тэкст або злучыць некалькі кліпаў.
+Усталёўшчык ці ZIP-архіў?|Усталяваная праграма абнаўляецца аўтаматычна. Для партатыўнай версіі распакуй увесь архіў і запусці Lag.exe. Для абнаўлення спампуй новы ZIP.
+Выпускі|Паведаміць пра памылку|Прыватнасць
+
+lt|Kalba|Naršyklės kalba|Įrašymas|DUK|Žaidimų įrašymas „Windows“ sistemoje|Išsaugok paskutines|30 sekundžių|1 minutę|# minučių| s| min|Įrašo trukmė
+Paspaudęs Alt + F10 išsaugosi nuo 30 sekundžių iki 15 minučių žaidimo. Karpyk ir eksportuok įrašus savo kompiuteryje. Nemokama atvirojo kodo programa.|Prieš žaisdamas įjunk įrašymą. Kai norėsi išsaugoti akimirką, paspausk @.|Atsisiųsti „Windows“ versiją|Nemokamai|Nešiojamoji versija ZIP
+Šeši žaidimų kadrai „Lag“ bibliotekoje. Atverti visu dydžiu.|Temų peržiūra|Tamsi|Šviesi
+Išsaugok tik svarbų raundą.|„Lag“ laiko paskutines žaidimo minutes operatyviojoje atmintyje. Nauji kadrai pakeičia senus. Bibliotekoje atsiranda tik tavo išsaugoti failai.|Įrašyk langą arba visą ekraną. Per pertrauką pristabdyk įrašymą ir šis laikas nepateks į įrašą.|Vaizdo profiliai ir įrašo trukmė
+Atskiras mikrofono takelis.|Įrašyk žaidimo ir mikrofono garsą atskirai. Montuodamas galėsi pašalinti privatų pokalbį ir palikti žaidimo garsą.|Pasirink, kurių programų garsą įrašyti, įjunk mikrofoną klavišu arba sumažink foninį triukšmą su RNNoise.|Garso šaltiniai ir atskiri takeliai
+Prieš žaidimą
+Kokio kompiuterio reikia?|Reikia „Windows 10“ (1903 arba naujesnės versijos) arba „Windows 11“ ir x64 procesoriaus. „Lag“ aptinka NVIDIA NVENC, AMD AMF bei Intel Quick Sync. H.264 galima koduoti ir procesoriumi.
+Kur saugomi įrašai?|Vietinį aplanką pasirink nustatymuose. Paskyros nereikia. Prijungęs „Google Drive“ galėsi įkelti įrašus į savo saugyklą.
+Kaip pasidalyti įrašu?|Atverk įrašą rengyklėje, iškirpk nereikalingas dalis ir eksportuok vaizdo įrašą arba GIF. Gali apkirpti kadrą iki 9:16, pridėti tekstą ar sujungti kelis įrašus.
+Diegimo programa ar ZIP?|Įdiegta programa atsinaujina automatiškai. Jei pasirinkai nešiojamąją versiją, prieš paleisdamas Lag.exe išskleisk visą ZIP archyvą. Norėdamas atnaujinti, atsisiųsk naują archyvą.
+Versijos|Pranešti apie klaidą|Privatumas
+
+et|Keel|Brauseri keel|Salvestamine|KKK|Mänguklipid Windowsis|Salvesta viimased|30 sekundit|1 minut|# minutit| s| min|Klipi pikkus
+Salvesta klahvidega Alt + F10 viimased 30 sekundit kuni 15 minutit mängust. Lõika ja ekspordi klipid oma arvutis. Tasuta ja avatud lähtekoodiga.|Käivita salvestamine enne mängu. Kui tahad mõne hetke alles jätta, vajuta @.|Laadi alla Windowsile|Tasuta|Kaasaskantav ZIP
+Kuus mängukaadrit Lagi teegis. Ava täissuuruses.|Teemade eelvaade|Tume|Hele
+Jäta alles vaid see voor.|Lag hoiab viimaseid mänguminuteid muutmälus. Uued kaadrid asendavad vanad. Teeki tekib fail alles siis, kui salvestad klipi.|Vali aken või terve ekraan. Peata salvestamine pausi ajaks ja see osa jääb klipist välja.|Videoprofiilid ja klipi pikkus
+Mikrofonil on oma helirada.|Salvesta mängu heli ja mikrofon eraldi. Nii saad montaažis eemaldada isikliku vestluse ja jätta mängu heli alles.|Vali rakendused, mille heli salvestada, lülita mikrofon sisse klahviga või vähenda taustamüra RNNoise’i abil.|Heliallikad ja eraldi helirajad
+Enne mängu
+Millist arvutit vajan?|Vajad x64 arvutit ja Windows 10 versiooni 1903 või uuemat või Windows 11. Lag tuvastab NVIDIA NVENC, AMD AMF ja Intel Quick Synci toe. H.264 saab kodeerida ka protsessoriga.
+Kus mu klipid on?|Kohaliku kausta valid seadetes. Kontot pole vaja. Kui ühendad Google Drive’i, saad klipid ka oma pilveruumi üles laadida.
+Kuidas klippi jagada?|Ava klipp redaktoris, lõika üleliigne välja ja ekspordi videona või GIF-ina. Saad kärpida pildi kuvasuhtesse 9:16, lisada teksti ja ühendada mitu klippi.
+Installer või ZIP?|Installitud rakendus uueneb automaatselt. Kaasaskantava versiooni jaoks paki kogu ZIP lahti ja käivita Lag.exe. Uuendamiseks laadi alla uus ZIP.
+Versioonid|Teata veast|Privaatsus
+
+lv|Valoda|Pārlūka valoda|Ierakstīšana|BUJ|Spēļu ieraksti sistēmai Windows|Saglabā pēdējās|30 sekundes|1 minūti|# minūtes| s| min|Klipa ilgums
+Ar Alt + F10 saglabā no 30 sekundēm līdz 15 minūtēm spēles. Apgriez un eksportē klipus savā datorā. Bezmaksas atvērtā pirmkoda programma.|Pirms spēles ieslēdz ierakstīšanu. Kad vēlies saglabāt kādu mirkli, nospied @.|Lejupielādēt Windows versiju|Bez maksas|Portatīvā versija ZIP
+Seši spēļu kadri Lag bibliotēkā. Atvērt pilnā izmērā.|Motīvu priekšskatījums|Tumšs|Gaišs
+Saglabā tikai šo raundu.|Lag glabā pēdējās spēles minūtes operatīvajā atmiņā. Jaunie kadri aizstāj vecos. Bibliotēkā nonāk tikai tie klipi, kurus saglabā.|Ieraksti vienu logu vai visu ekrānu. Apturi ierakstīšanu pārtraukumā, lai tas nebūtu redzams klipā.|Video profili un klipa ilgums
+Atsevišķs celiņš mikrofonam.|Ieraksti spēles un mikrofona skaņu atsevišķi. Montāžā varēsi izņemt privātu sarunu un atstāt spēles skaņu.|Izvēlies, kuru lietotņu skaņu ierakstīt, ieslēdz mikrofonu ar taustiņu vai samazini fona troksni ar RNNoise.|Skaņas avoti un atsevišķi celiņi
+Pirms spēles
+Kāds dators nepieciešams?|Nepieciešama Windows 10 versija 1903 vai jaunāka vai Windows 11 un x64 procesors. Lag pārbauda NVIDIA NVENC, AMD AMF un Intel Quick Sync pieejamību. H.264 var kodēt arī ar procesoru.
+Kur glabājas klipi?|Iestatījumos izvēlies mapi datorā. Konts nav vajadzīgs. Ja pievienosi Google Drive, varēsi augšupielādēt klipus arī savā mākoņkrātuvē.
+Kā dalīties ar klipu?|Atver klipu redaktorā, izgriez lieko un eksportē video vai GIF. Vari apgriezt kadru līdz 9:16, pievienot tekstu vai apvienot vairākus klipus.
+Instalētājs vai ZIP?|Instalētā programma atjauninās automātiski. Lai lietotu portatīvo versiju, izpako visu ZIP arhīvu un palaid Lag.exe. Atjaunināšanai lejupielādē jaunu ZIP arhīvu.
+Versijas|Ziņot par kļūdu|Privātums
+
+fi|Kieli|Selaimen kieli|Tallennus|UKK|Peliklipit Windowsille|Tallenna viimeiset|30 sekuntia|1 minuutti|# minuuttia| s| min|Klipin pituus
+Tallenna pelin viimeiset 30 sekuntia tai jopa 15 minuuttia näppäimillä Alt + F10. Leikkaa ja vie klipit omalla koneellasi. Maksuton ja avointa lähdekoodia.|Käynnistä tallennus ennen peliä. Kun haluat ottaa hetken talteen, paina @.|Lataa Windowsille|Maksuton|Siirrettävä ZIP
+Kuusi pelikuvaa Lagin kirjastossa. Avaa täysikokoisena.|Teemojen esikatselu|Tumma|Vaalea
+Ota vain kierros talteen.|Lag pitää pelin viimeiset minuutit keskusmuistissa. Uudet kuvat korvaavat vanhat. Kirjastoon syntyy tiedosto vasta, kun tallennat klipin.|Tallenna ikkuna tai koko näyttö. Keskeytä tallennus tauon ajaksi, niin tauko jää pois klipistä.|Videoprofiilit ja klipin pituus
+Mikrofonille oma ääniraita.|Tallenna pelin äänet ja mikrofoni eri raidoille. Voit poistaa yksityisen keskustelun leikkausvaiheessa ja säilyttää pelin äänet.|Valitse tallennettavat sovellukset, käytä tangenttipuhetta tai vaimenna taustamelua RNNoisella.|Äänilähteet ja erilliset raidat
+Ennen peliä
+Millaisen koneen tarvitsen?|Tarvitset x64-koneen ja Windows 10:n version 1903 tai uudemman tai Windows 11:n. Lag tunnistaa NVIDIA NVENC-, AMD AMF- ja Intel Quick Sync -tuen. H.264-pakkaus onnistuu myös suorittimella.
+Minne klipit tallentuvat?|Valitse paikallinen kansio asetuksista. Tiliä ei tarvita. Kun yhdistät Google Driven, voit ladata klipit myös omaan pilvitilaasi.
+Miten jaan klipin?|Avaa klippi editorissa, leikkaa turhat kohdat pois ja vie se videona tai GIF-tiedostona. Voit rajata kuvasuhteeksi 9:16, lisätä tekstiä ja yhdistää klippejä.
+Asennusohjelma vai ZIP?|Asennettu sovellus päivittyy automaattisesti. Jos käytät siirrettävää versiota, pura koko ZIP ennen kuin käynnistät Lag.exe-tiedoston. Päivitä lataamalla uusi ZIP.
+Versiot|Ilmoita virheestä|Tietosuoja
+
+sv|Språk|Webbläsarens språk|Inspelning|Vanliga frågor|Spelklipp för Windows|Spara de senaste|30 sekunderna|1 minut|# minuterna| s| min|Klipplängd
+Spara de senaste 30 sekunderna eller upp till 15 minuter av spelet med Alt + F10. Klipp och exportera på din dator. Gratis och med öppen källkod.|Starta inspelningen innan du spelar. Tryck på @ när du vill spara ett ögonblick.|Hämta för Windows|Gratis|Portabel ZIP
+Sex spelbilder i Lags bibliotek. Öppna i full storlek.|Förhandsvisa teman|Mörkt|Ljust
+Spara bara rundan.|Lag håller de senaste spelminuterna i arbetsminnet. Nya bildrutor ersätter gamla. Bara de klipp du sparar blir filer i biblioteket.|Spela in ett fönster eller hela skärmen. Pausa inspelningen när du tar en paus så kommer den inte med i klippet.|Videoprofiler och klipplängd
+Ett eget spår för mikrofonen.|Spela in spelljudet och mikrofonen på olika spår. Då kan du ta bort ett privat samtal i efterhand och behålla ljudet från spelet.|Välj vilka appar du vill spela in ljud från, aktivera tryck för att prata eller minska bakgrundsbruset med RNNoise.|Ljudkällor och separata spår
+Innan du spelar
+Vilken dator behöver jag?|Windows 10 version 1903 eller senare, eller Windows 11, på x64. Lag söker efter NVIDIA NVENC, AMD AMF och Intel Quick Sync. Du kan även koda H.264 med processorn.
+Var sparas klippen?|Du väljer en lokal mapp i inställningarna. Du behöver inget konto. Om du ansluter Google Drive kan du också ladda upp klipp dit.
+Hur delar jag ett klipp?|Öppna klippet i redigeraren, klipp bort väntetiden och exportera en video eller GIF. Du kan beskära till 9:16, lägga till text och sätta ihop flera klipp.
+Installationsprogram eller ZIP?|Den installerade versionen uppdateras automatiskt. För den portabla versionen packar du upp hela ZIP-filen innan du öppnar Lag.exe. Hämta en ny ZIP-fil för att uppdatera.
+Versioner|Rapportera fel|Integritet
+
+no|Språk|Nettleserspråk|Opptak|Vanlige spørsmål|Spillklipp for Windows|Lagre de siste|30 sekundene|1 minutt|# minuttene| s| min|Klipplengde
+Lagre de siste 30 sekundene eller opptil 15 minutter av spillet med Alt + F10. Klipp og eksporter på egen PC. Gratis og med åpen kildekode.|Start opptaket før du spiller. Trykk på @ når du vil ta vare på et øyeblikk.|Last ned for Windows|Gratis|Portabel ZIP
+Seks spillbilder i Lag-biblioteket. Åpne i full størrelse.|Forhåndsvis temaer|Mørkt|Lyst
+Ta vare på runden.|Lag holder de siste minuttene av spillet i minnet. Nye bilder erstatter gamle. Bare klippene du lagrer, blir til filer i biblioteket.|Ta opp et vindu eller hele skjermen. Sett opptaket på pause når du tar en pause, så slipper du å få den med i klippet.|Videoprofiler og klipplengde
+Eget spor for mikrofonen.|Ta opp spilllyd og mikrofon på hvert sitt spor. Da kan du fjerne en privat samtale under redigeringen og beholde spilllyden.|Velg hvilke apper du vil ta opp lyd fra, hold inne en tast for å snakke eller demp bakgrunnsstøy med RNNoise.|Lydkilder og separate spor
+Før du spiller
+Hva slags PC trenger jeg?|Windows 10 versjon 1903 eller nyere, eller Windows 11, på x64. Lag ser etter NVIDIA NVENC, AMD AMF og Intel Quick Sync. Du kan også kode H.264 med prosessoren.
+Hvor lagres klippene?|Velg en lokal mappe i innstillingene. Du trenger ingen konto. Hvis du kobler til Google Drive, kan du også laste opp klippene dit.
+Hvordan deler jeg et klipp?|Åpne klippet i redigeringsverktøyet, klipp bort ventetiden og eksporter en video eller GIF. Du kan beskjære til 9:16, legge til tekst og sette sammen flere klipp.
+Installasjonsprogram eller ZIP?|Den installerte versjonen oppdateres automatisk. For den portable versjonen pakker du ut hele ZIP-filen før du åpner Lag.exe. Last ned en ny ZIP-fil for å oppdatere.
+Utgivelser|Meld fra om feil|Personvern
+
+da|Sprog|Browserens sprog|Optagelse|Spørgsmål|Spilklip til Windows|Gem de sidste|30 sekunder|1 minut|# minutter| s| min|Klippets længde
+Gem de sidste 30 sekunder eller op til 15 minutter af spillet med Alt + F10. Klip og eksportér på din egen pc. Gratis og med åben kildekode.|Start optagelsen, før du spiller. Tryk på @, når du vil gemme et øjeblik.|Hent til Windows|Gratis|Bærbar ZIP-version
+Seks spilbilleder i Lags bibliotek. Åbn i fuld størrelse.|Vis temaer|Mørkt|Lyst
+Gem kun runden.|Lag holder de seneste minutters spil i hukommelsen. Nye billeder erstatter de gamle. Kun de klip, du gemmer, bliver til filer i dit bibliotek.|Optag et vindue eller hele skærmen. Sæt optagelsen på pause, når du holder en pause, så kommer den ikke med i klippet.|Videoprofiler og klippets længde
+Et særskilt spor til mikrofonen.|Optag spillyden og mikrofonen på hvert sit spor. Så kan du fjerne en privat samtale under redigeringen og beholde spillyden.|Vælg de apps, du vil optage lyd fra, hold en tast nede for at tale, eller dæmp baggrundsstøj med RNNoise.|Lydkilder og separate spor
+Før du spiller
+Hvilken pc skal jeg bruge?|Windows 10 version 1903 eller nyere eller Windows 11 på x64. Lag søger efter NVIDIA NVENC, AMD AMF og Intel Quick Sync. Du kan også kode H.264 med processoren.
+Hvor gemmes mine klip?|Du vælger en lokal mappe i indstillingerne. Du behøver ingen konto. Tilslut Google Drive, hvis du også vil uploade dine klip dertil.
+Hvordan deler jeg et klip?|Åbn klippet i editoren, klip ventetiden væk, og eksportér en video eller GIF. Du kan beskære til 9:16, tilføje tekst og samle flere klip.
+Installationsprogram eller ZIP?|Den installerede version opdateres automatisk. Vil du bruge den bærbare version, skal du pakke hele ZIP-filen ud, før du åbner Lag.exe. Hent en ny ZIP-fil for at opdatere.
+Udgivelser|Rapportér fejl|Privatliv
+
+nl|Taal|Browsertaal|Opnemen|Veelgestelde vragen|Gameclips voor Windows|Bewaar de laatste|30 seconden|1 minuut|# minuten| s| min|Cliplengte
+Bewaar met Alt + F10 de laatste 30 seconden tot 15 minuten van je game. Knip en exporteer clips op je eigen pc. Gratis en open source.|Start de opname voordat je gaat spelen. Druk op @ als je een moment wilt bewaren.|Downloaden voor Windows|Gratis|Draagbare ZIP
+Zes spelbeelden in de Lag-bibliotheek. Open op ware grootte.|Thema’s bekijken|Donker|Licht
+Bewaar alleen die ronde.|Lag houdt de laatste minuten van je game in het werkgeheugen. Nieuwe beelden vervangen de oude. Alleen de clips die je opslaat komen als bestand in je bibliotheek.|Neem één venster of je hele scherm op. Pauzeer de opname tijdens een pauze om die buiten de clip te houden.|Videoprofielen en cliplengte
+Je microfoon op een eigen spoor.|Neem je gamegeluid en microfoon apart op. Zo kun je een privégesprek wegknippen zonder het geluid van de game te verliezen.|Kies van welke apps je geluid opneemt, gebruik push-to-talk of verminder achtergrondgeluid met RNNoise.|Geluidsbronnen en aparte sporen
+Voordat je speelt
+Welke pc heb ik nodig?|Windows 10 versie 1903 of hoger, of Windows 11, op x64. Lag zoekt naar NVIDIA NVENC, AMD AMF en Intel Quick Sync. Je kunt ook H.264 coderen met de processor.
+Waar staan mijn clips?|Je kiest een lokale map in de instellingen. Je hebt geen account nodig. Als je Google Drive koppelt, kun je er ook clips naartoe uploaden.
+Hoe deel ik een clip?|Open de clip in de editor, knip de wachttijd weg en exporteer een video of GIF. Je kunt het beeld bijsnijden tot 9:16, tekst toevoegen en clips samenvoegen.
+Installatieprogramma of ZIP?|De geïnstalleerde versie wordt automatisch bijgewerkt. Voor de draagbare versie pak je het hele ZIP-bestand uit voordat je Lag.exe opent. Download een nieuwe ZIP om bij te werken.
+Versies|Probleem melden|Privacy
+
+it|Lingua|Lingua del browser|Registrazione|Domande frequenti|Replay istantanei per Windows|Salva gli ultimi|30 secondi|1 minuto|# minuti| s| min|Durata del replay
+Con Alt + F10 salva da 30 secondi a 15 minuti di gioco. Taglia ed esporta le clip sul tuo PC. Gratis e open source.|Avvia la registrazione prima di giocare. Quando vuoi conservare un momento, premi @.|Scarica per Windows|Gratis|ZIP portatile
+Sei immagini di gioco nella raccolta di Lag. Apri a grandezza naturale.|Anteprima dei temi|Scuro|Chiaro
+Salva solo il round che conta.|Lag conserva gli ultimi minuti di gioco in memoria. I nuovi fotogrammi sostituiscono quelli più vecchi. Solo le clip che salvi diventano file nella raccolta.|Registra una finestra o tutto lo schermo. Metti in pausa la registrazione durante una pausa per escluderla dalla clip.|Profili video e durata del replay
+Una traccia per il microfono.|Registra il gioco e il microfono su tracce separate. Se una conversazione diventa privata, puoi rimuoverla durante il montaggio e mantenere l’audio del gioco.|Scegli le app da registrare, attiva il microfono con un tasto o riduci il rumore di fondo con RNNoise.|Sorgenti audio e tracce separate
+Prima di giocare
+Che PC mi serve?|Windows 10 dalla versione 1903 o Windows 11 su x64. Lag verifica la disponibilità di NVIDIA NVENC, AMD AMF e Intel Quick Sync. Puoi anche codificare in H.264 con la CPU.
+Dove trovo le clip?|Scegli una cartella locale nelle impostazioni. Non serve un account. Se colleghi Google Drive, puoi anche caricare le clip nel tuo spazio personale.
+Come condivido una clip?|Apri la clip nell’editor, elimina i tempi morti ed esporta un video o una GIF. Puoi ritagliare l’inquadratura in 9:16, aggiungere testo e unire più clip.
+Programma di installazione o ZIP?|La versione installata si aggiorna automaticamente. Per quella portatile, estrai tutto il contenuto dello ZIP prima di aprire Lag.exe. Per aggiornarla scarica il nuovo ZIP.
+Versioni|Segnala un problema|Privacy
+
+es|Idioma|Idioma del navegador|Grabación|Preguntas frecuentes|Repeticiones para Windows|Guarda los últimos|30 segundos|1 minuto|# minutos| s| min|Duración de la repetición
+Guarda entre 30 segundos y 15 minutos de partida con Alt + F10. Recorta y exporta los clips en tu PC. Gratis y de código abierto.|Inicia la grabación antes de jugar. Cuando quieras guardar un momento, pulsa @.|Descargar para Windows|Gratis|ZIP portátil
+Seis capturas de juego en la biblioteca de Lag. Abrir a tamaño completo.|Vista previa de temas|Oscuro|Claro
+Quédate con la ronda que importa.|Lag mantiene en memoria los últimos minutos de la partida. Los fotogramas nuevos sustituyen a los antiguos. Solo los clips que guardas se convierten en archivos de tu biblioteca.|Graba una ventana o toda la pantalla. Si te tomas un descanso, pausa la grabación para que no salga en el clip.|Perfiles de vídeo y duración de la repetición
+Una pista para tu micrófono.|Graba el sonido del juego y el micrófono por separado. Si una conversación se vuelve privada, puedes quitarla al editar sin perder el sonido del juego.|Elige las aplicaciones que quieres grabar, activa el micrófono con una tecla o reduce el ruido de fondo con RNNoise.|Fuentes de audio y pistas separadas
+Antes de jugar
+¿Qué equipo necesito?|Windows 10 versión 1903 o posterior, o Windows 11, en un equipo x64. Lag detecta NVIDIA NVENC, AMD AMF e Intel Quick Sync. También puedes codificar en H.264 con la CPU.
+¿Dónde se guardan mis clips?|Elige una carpeta local en los ajustes. No necesitas una cuenta. Si conectas Google Drive, también puedes subir los clips a tu propio espacio.
+¿Cómo comparto una jugada?|Abre el clip en el editor, elimina los tiempos muertos y exporta un vídeo o GIF. Puedes recortar a 9:16, añadir texto y unir varios clips.
+¿Instalador o ZIP portátil?|La versión instalada se actualiza automáticamente. Para usar la versión portátil, extrae todo el ZIP antes de abrir Lag.exe. Descarga un ZIP nuevo para actualizarla.
+Versiones|Informar de un problema|Privacidad
+
+pt|Idioma|Idioma do navegador|Gravação|Perguntas frequentes|Replays para Windows|Guarde os últimos|30 segundos|1 minuto|# minutos| s| min|Duração do replay
+Guarde de 30 segundos a 15 minutos de jogo com Alt + F10. Corte e exporte os clipes no seu PC. Grátis e de código aberto.|Inicie a gravação antes de jogar. Quando quiser guardar um momento, pressione @.|Baixar para Windows|Grátis|ZIP portátil
+Seis capturas de jogo na biblioteca do Lag. Abrir em tamanho real.|Prévia dos temas|Escuro|Claro
+Guarde só a rodada que importa.|O Lag mantém os últimos minutos do jogo na memória. Os quadros novos substituem os antigos. Só os clipes que você salva viram arquivos na biblioteca.|Grave uma janela ou a tela inteira. Pause a gravação durante um intervalo para que ele fique fora do clipe.|Perfis de vídeo e duração do replay
+Uma faixa para o microfone.|Grave o som do jogo e o microfone em faixas separadas. Assim, você pode remover uma conversa particular na edição sem perder o áudio do jogo.|Escolha os aplicativos que deseja gravar, ative o microfone com uma tecla ou reduza o ruído de fundo com o RNNoise.|Fontes de áudio e faixas separadas
+Antes de jogar
+De que computador preciso?|Windows 10 versão 1903 ou posterior ou Windows 11 em um computador x64. O Lag detecta NVIDIA NVENC, AMD AMF e Intel Quick Sync. Também é possível codificar em H.264 com a CPU.
+Onde ficam os clipes?|Escolha uma pasta local nas configurações. Não é preciso criar uma conta. Se conectar o Google Drive, você também poderá enviar os clipes para seu espaço na nuvem.
+Como compartilhar uma jogada?|Abra o clipe no editor, corte as esperas e exporte um vídeo ou GIF. Você pode ajustar o enquadramento para 9:16, adicionar texto e juntar vários clipes.
+Instalador ou ZIP portátil?|A versão instalada recebe atualizações automáticas. Para usar a versão portátil, extraia todo o ZIP antes de abrir o Lag.exe. Para atualizar, baixe um novo ZIP.
+Versões|Relatar um problema|Privacidade
+
+ja|言語|ブラウザーの言語|録画|よくある質問|Windows 用リプレイ録画ソフト|直前の|30秒|1分|#分|秒|分|リプレイの長さ
+Alt + F10 で直前の30秒から15分間のプレイを保存。パソコンでクリップを編集して書き出せます。無料のオープンソースソフトです。|ゲームを始める前に録画を開始。残したい場面があったら @ を押すだけでクリップを保存できます。|Windows 版をダウンロード|無料|ポータブル版 ZIP
+Lag のライブラリに並ぶ6枚のゲーム画面。クリックで拡大。|テーマのプレビュー|ダーク|ライト
+残したいラウンドだけを保存。|Lag は直近のプレイ映像をメモリに保持し、古いフレームを順次上書きします。保存したクリップだけがライブラリにファイルとして残ります。|ウィンドウ単位でも画面全体でも録画できます。休憩中は録画を一時停止すれば、その時間はクリップに含まれません。|録画プリセットとリプレイの長さ
+マイク音声を別トラックに。|ゲーム音とマイク音声を別々に録音できます。プライベートな会話が入っても、編集時にゲーム音を残したまま会話だけを消せます。|録音するアプリを選んだり、キーを押している間だけマイクを有効にしたり、RNNoise で雑音を抑えたりできます。|音声ソースと個別のトラック
+プレイを始める前に
+動作環境を教えてください。|Windows 10 バージョン 1903 以降または Windows 11 の x64 環境が必要です。Lag は NVIDIA NVENC、AMD AMF、Intel Quick Sync を検出します。CPU での H.264 エンコードにも対応しています。
+クリップの保存先はどこですか？|設定でパソコン内のフォルダーを指定します。アカウントは不要です。Google ドライブを接続すれば、自分のドライブにもアップロードできます。
+プレイ動画を共有するには？|エディターでクリップを開き、不要な部分をカットして動画や GIF として書き出します。9:16 への切り抜き、テキストの追加、複数のクリップの結合もできます。
+インストーラー版と ZIP 版の違いは？|インストーラー版は自動で更新されます。ポータブル版は ZIP ファイルをすべて展開してから Lag.exe を起動します。更新時は新しい ZIP ファイルをダウンロードしてください。
+リリース|不具合報告|プライバシー

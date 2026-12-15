@@ -1,8 +1,3 @@
-const ukrainian = document.documentElement.lang === 'uk';
-const durations = ukrainian
-  ? ['30 секунд', '1 хвилину', '2 хвилини', '5 хвилин', '10 хвилин', '15 хвилин']
-  : ['30 seconds', '1 minute', '2 minutes', '5 minutes', '10 minutes', '15 minutes'];
-
 function markSelected(button) {
   for (const option of button.parentElement.querySelectorAll('button')) {
     option.setAttribute('aria-pressed', String(option === button));
@@ -13,11 +8,9 @@ for (const button of document.querySelectorAll('[data-index]')) {
   button.addEventListener('click', () => {
     markSelected(button);
     const index = Number(button.dataset.index);
-    document.querySelector('#time').textContent = durations[index] + '.';
+    document.querySelector('h1 span').textContent = button.dataset.lead;
+    document.querySelector('#time').textContent = button.dataset.time;
     document.querySelector('.ruler').style.setProperty('--length', index * 20 + '%');
-    if (ukrainian) {
-      document.querySelector('h1').firstChild.textContent = index === 1 ? 'Збережи останню' : 'Збережи останні';
-    }
   });
 }
 
@@ -32,12 +25,33 @@ for (const button of document.querySelectorAll('[data-theme]')) {
   });
 }
 
-for (const button of document.querySelectorAll('[data-clip]')) {
-  const initial = button.textContent;
-  button.addEventListener('click', () => {
-    const playing = button.getAttribute('aria-pressed') !== 'true';
-    button.setAttribute('aria-pressed', String(playing));
-    button.textContent = playing ? (ukrainian ? 'Зупинити демо' : 'Stop demo') : initial;
-    button.previousElementSibling.src = 'media/' + button.dataset.clip + (playing ? '.gif' : '.webp');
-  });
-}
+const menu = document.querySelector('.languages');
+const toggle = menu.querySelector('summary');
+menu.addEventListener('click', event => {
+  const link = event.target.closest('[data-lang]');
+  if (!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const code = link.dataset.lang;
+  const url = new URL(link.href);
+  url.search = location.search;
+  url.hash = location.hash;
+  link.href = url.href;
+  try {
+    if (code) localStorage.setItem('lag.language', code);
+    else localStorage.removeItem('lag.language');
+  } catch {
+    // Direct links still work if the browser blocks local storage.
+  }
+  menu.open = false;
+});
+document.addEventListener('click', event => {
+  if (!menu.contains(event.target)) menu.open = false;
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && menu.open) {
+    menu.open = false;
+    toggle.focus();
+  }
+});
+menu.addEventListener('focusout', event => {
+  if (event.relatedTarget && !menu.contains(event.relatedTarget)) menu.open = false;
+});
