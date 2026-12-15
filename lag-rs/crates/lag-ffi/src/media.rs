@@ -28,6 +28,7 @@ impl EncodedPacket {
     }
 }
 
+#[cfg(windows)]
 /// Codec parameters a muxer needs to create one output stream.
 #[derive(Debug, Clone)]
 pub struct StreamSpec {

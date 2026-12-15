@@ -1,6 +1,6 @@
 //! Runtime half of the UI twin (see build_twin.rs): value conversions, the component registry (one compile of
 //! the UI, many windows), and the bits of `slint::ComponentHandle` Lag uses (`global`, `window`, `show`, `as_weak`).
-use slint::{ModelExt, ModelRc, SharedString};
+use slint::{Model, ModelRc, ModelTracker, SharedString};
 use slint_interpreter::{ComponentDefinition, ComponentInstance, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -110,13 +110,45 @@ impl TwinValue for slint::Color {
         }
     }
 }
+// ModelExt::map is read-only. Forward writes as well as notifications so
+// an incremental edit reaches the VecModel owned by the other side.
+struct ModelBridge<A, B> {
+    source: ModelRc<A>,
+    read: fn(A) -> B,
+    write: fn(B) -> A,
+}
+
+impl<A: Clone + 'static, B: Clone + 'static> Model for ModelBridge<A, B> {
+    type Data = B;
+
+    fn row_count(&self) -> usize {
+        self.source.row_count()
+    }
+
+    fn row_data(&self, row: usize) -> Option<B> {
+        self.source.row_data(row).map(self.read)
+    }
+
+    fn set_row_data(&self, row: usize, value: B) {
+        self.source.set_row_data(row, (self.write)(value));
+    }
+
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        self.source.model_tracker()
+    }
+
+    fn as_any(&self) -> &dyn std::any::Any {
+        self
+    }
+}
+
 impl<T: TwinValue + Clone + 'static> TwinValue for ModelRc<T> {
     fn to_value(self) -> Value {
-        Value::Model(ModelRc::new(self.map(T::to_value)))
+        Value::Model(ModelRc::new(ModelBridge { source: self, read: T::to_value, write: T::from_value }))
     }
     fn from_value(v: Value) -> Self {
         match v {
-            Value::Model(m) => ModelRc::new(m.map(T::from_value)),
+            Value::Model(m) => ModelRc::new(ModelBridge { source: m, read: T::from_value, write: T::to_value }),
             _ => ModelRc::default(),
         }
     }

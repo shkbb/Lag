@@ -15,6 +15,8 @@ type Listener<T> = RefCell<Vec<Rc<dyn Fn(&T)>>>;
 /// Shared clip record published by Library and consumed by Player/Editor.
 pub type SharedClip = lag_core::clip::ReplayClip<slint::SharedPixelBuffer<slint::Rgba8Pixel>>;
 
+type ClipListener = Rc<dyn Fn(&[SharedClip], Option<&[usize]>)>;
+
 pub struct AppCtx {
     settings: RefCell<SettingsData>,
     save_timer: slint::Timer,
@@ -24,7 +26,7 @@ pub struct AppCtx {
     play_clip_listeners: Listener<String>,
     edit_clip_listeners: Listener<String>,
     clips: RefCell<Rc<Vec<SharedClip>>>,
-    clips_listeners: Listener<Vec<SharedClip>>,
+    clips_listeners: RefCell<Vec<ClipListener>>,
     /// Cloud settings + connected accounts (offline until the real app calls `go_online`).
     cloud: Rc<crate::services::cloud::CloudService>,
     /// Off in --snapshot / --ui-check: they run on the user's own APPDATA, and a script that switches the
@@ -151,14 +153,37 @@ impl AppCtx {
     /// Publishes the library's current clip collection and notifies Player/Editor subscribers.
     pub fn set_clips(&self, clips: Vec<SharedClip>) {
         *self.clips.borrow_mut() = Rc::new(clips);
+        self.notify_clips(None);
+    }
+
+    // Only thumbnail/duration hydration can use this path. Structural changes
+    // must publish a new list so consumers can rebuild their row mappings.
+    pub fn patch_clips(&self, changes: Vec<(usize, SharedClip)>) -> bool {
+        let mut indices = Vec::with_capacity(changes.len());
+        {
+            let mut current = self.clips.borrow_mut();
+            if changes.iter().any(|(i, c)| current.get(*i).is_none_or(|old| old.file_path != c.file_path)) {
+                return false;
+            }
+            let rows = Rc::make_mut(&mut current);
+            for (i, clip) in changes {
+                rows[i] = clip;
+                indices.push(i);
+            }
+        }
+        self.notify_clips(Some(&indices));
+        true
+    }
+
+    fn notify_clips(&self, changed: Option<&[usize]>) {
         let snapshot = self.clips();
-        let listeners: Vec<_> = self.clips_listeners.borrow().clone();
+        let listeners = self.clips_listeners.borrow().clone();
         for l in listeners {
-            l(&snapshot);
+            l(&snapshot, changed);
         }
     }
 
-    pub fn on_clips_changed(&self, f: impl Fn(&Vec<SharedClip>) + 'static) {
+    pub fn on_clips_changed(&self, f: impl Fn(&[SharedClip], Option<&[usize]>) + 'static) {
         self.clips_listeners.borrow_mut().push(Rc::new(f));
     }
 }

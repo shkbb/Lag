@@ -5,14 +5,14 @@ use super::*;
 /// Clip list, settings (theme, language), play / edit requests from other pages.
 pub(super) fn bind_library_events(ui: &AppWindow, ctx: &Rc<AppCtx>, page: &PlayerPage) {
     let PlayerPage { host, load, .. } = page;
-    sync_sidebar_from_shared(ui, None, &ctx.clips());
+    sync_sidebar_from_shared(ui, None, &ctx.clips(), None);
     {
         let weak = ui.as_weak();
         let host = host.clone();
-        ctx.on_clips_changed(move |clips| {
+        ctx.on_clips_changed(move |clips, changed| {
             if let Some(ui) = weak.upgrade() {
                 let h = host.borrow();
-                sync_sidebar_from_shared(&ui, h.as_ref().map(|x| &x.overlay), clips);
+                sync_sidebar_from_shared(&ui, h.as_ref().map(|x| &x.overlay), clips, changed);
             }
         });
     }

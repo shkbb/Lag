@@ -175,6 +175,7 @@ impl PlayerSessionState {
             }
             PlayerEvent::PlaybackRestart => {
                 if !self.awaiting_loaded {
+                    self.error.clear();
                     self.video_ready = true;
                     self.is_loading = false;
                     self.sampled = Instant::now();

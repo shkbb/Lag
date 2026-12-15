@@ -28,6 +28,7 @@ pub(super) fn run(ui: &AppWindow, page: PlayerPage, events: mpsc::Receiver<Messa
         }
     });
 
+    let weak_timer = Rc::downgrade(&timer);
     let mut was_visible = true;
     let last_focus_class = RefCell::new(String::new());
     // fullscreen idle: when the controls went away (their fade-out must finish before the overlay window hides)
@@ -37,14 +38,19 @@ pub(super) fn run(ui: &AppWindow, page: PlayerPage, events: mpsc::Receiver<Messa
     let cursor_moved_at = Cell::new(Instant::now());
     let cursor_proc_on = Cell::new(0isize); // overlay HWND that already has cursor_proc
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(33), move || {
+        // Prepare the child HWND before the first Load, as in 2.2.3.
+        ensure_native_host();
         let Some(ui) = weak.upgrade() else { return };
         let vm = ui.global::<PlayerVM>();
         let mvm = ui.global::<MainVM>();
-        let page_visible =
-            ui.window().is_visible() && !ui.window().is_minimized() && mvm.get_current_page() == Page::Player;
-        if page_visible && host.borrow().is_none() {
-            ensure_native_host();
+        let shown = ui.window().is_visible() && !ui.window().is_minimized();
+        if let Some(timer) = weak_timer.upgrade() {
+            let interval = Duration::from_millis(if shown { 33 } else { 400 });
+            if timer.interval() != interval {
+                timer.set_interval(interval);
+            }
         }
+        let page_visible = shown && mvm.get_current_page() == Page::Player;
         if was_visible && !page_visible {
             let gen = session.borrow_mut().begin_stop();
             latest_gen.store(gen, Ordering::Release);

@@ -38,13 +38,22 @@ impl Inner {
 
 pub struct PacketRing {
     buffer_us: i64,
+    // Only live video has a byte budget. A whole final GOP may exceed it.
+    max_bytes: usize,
     inner: Mutex<Inner>,
+}
+
+#[cfg(any(windows, test))]
+fn replay_budget(value: &str) -> Option<usize> {
+    let mib = value.trim().parse::<usize>().ok()?;
+    (32..=65536).contains(&mib).then_some(mib)?.checked_mul(1024 * 1024)
 }
 
 impl PacketRing {
     /// `buffer_seconds` is clamped to at least 5 s (as in C#).
     pub fn new(buffer_seconds: f64) -> Self {
         Self {
+            max_bytes: usize::MAX,
             buffer_us: (buffer_seconds.max(5.0) * 1_000_000.0) as i64,
             inner: Mutex::new(Inner {
                 packets: VecDeque::new(),
@@ -53,6 +62,26 @@ impl PacketRing {
                 keyframes: VecDeque::new(),
             }),
         }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn live_video(buffer_seconds: f64) -> Self {
+        let mut ring = Self::new(buffer_seconds);
+        if let Ok(value) = std::env::var("LAG_REPLAY_MIB") {
+            if let Some(bytes) = replay_budget(&value) {
+                ring.max_bytes = bytes;
+                log::info!("[capture] live video budget {} MiB", bytes >> 20);
+            } else {
+                log::warn!("[capture] ignoring invalid LAG_REPLAY_MIB (expected 32..65536)");
+            }
+        }
+        ring
+    }
+
+    // Stitching old footage after trimming the live head would silently skip time.
+    #[cfg(any(windows, test))]
+    pub(crate) fn can_prepend(&self) -> bool {
+        self.max_bytes == usize::MAX || self.lock().head_seq == 0
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -102,7 +131,7 @@ impl PacketRing {
         // Drop the oldest keyframe segment while the NEXT keyframe already covers the cutoff.
         while g.keyframes.len() >= 2 {
             let second = g.keyframes[1];
-            if g.at(second).pts_us > cutoff {
+            if g.at(second).pts_us > cutoff && g.payload_bytes <= self.max_bytes {
                 break;
             }
             g.keyframes.pop_front();
@@ -214,6 +243,28 @@ mod tests {
             r.add(pkt(t, t % 2000 == 0));
         }
         r
+    }
+
+    #[test]
+    fn budget_keeps_a_decodable_tail_and_never_splits_the_last_gop() {
+        assert_eq!(replay_budget(" 32 "), Some(32 << 20));
+        for bad in ["0", "31", "-1", "65537", "invalid"] {
+            assert_eq!(replay_budget(bad), None);
+        }
+        let mut ring = PacketRing::new(120.0);
+        ring.max_bytes = 8;
+        for i in 0..3 {
+            ring.add(pkt(i * 10, i == 0));
+        }
+        assert_eq!(ring.bytes(), 12);
+        assert!(ring.can_prepend());
+        ring.add(pkt(30, true));
+        assert_eq!(ring.bytes(), 4);
+        assert!(!ring.can_prepend());
+        let (packets, base) = ring.snapshot(None);
+        assert_eq!(base, 30_000);
+        assert!(packets[0].is_keyframe);
+        assert_eq!(packets[0].pts_us, 0);
     }
 
     #[test]

@@ -75,10 +75,14 @@ pub(super) fn bind_navigation(ui: &AppWindow, state: &Rc<RefCell<EditorRuntime>>
 pub(super) fn bind_app_events(ctx: &Rc<AppCtx>, state: &Rc<RefCell<EditorRuntime>>) {
     {
         let st = Rc::downgrade(state);
-        ctx.on_clips_changed(move |clips| {
+        ctx.on_clips_changed(move |clips, changed| {
             if let Some(st) = st.upgrade() {
                 if let Ok(mut s) = st.try_borrow_mut() {
-                    s.sync_clips_from_shared(clips);
+                    if let Some(indices) = changed {
+                        s.patch_sidebar(clips, indices);
+                    } else {
+                        s.sync_clips_from_shared(clips);
+                    }
                 }
             }
         });

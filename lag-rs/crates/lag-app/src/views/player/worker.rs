@@ -113,16 +113,30 @@ pub(super) enum Message {
 
 pub(super) fn worker(rx: mpsc::Receiver<Command>, tx: mpsc::Sender<Message>, latest_gen: Arc<AtomicU64>) {
     let mut player: Option<Arc<MpvPlayer>> = None;
-    let active_gen = Arc::new(AtomicU64::new(0));
+    let mut active_gen = Arc::new(AtomicU64::new(0));
     let mut pending = VecDeque::new();
     let mut path = String::new();
     let mut stopped = true;
     let mut speed = 1.0f64;
     let mut smooth = true;
+    // Experimental until native re-attachment has been verified on real GPUs.
+    let unload = std::env::var("LAG_UNLOAD_PLAYER").as_deref() == Ok("1");
+    let mut native_id = 0;
+    let mut volume = None;
+    let mut muted = None;
 
     loop {
         let first = if player.is_some() && !pending.is_empty() {
             pending.pop_front().unwrap()
+        } else if unload && player.is_some() && stopped && !path.is_empty() {
+            match rx.recv_timeout(Duration::from_secs(10)) {
+                Ok(c) => c,
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    player = None;
+                    continue;
+                }
+            }
         } else {
             match rx.recv() {
                 Ok(c) => c,
@@ -130,9 +144,18 @@ pub(super) fn worker(rx: mpsc::Receiver<Command>, tx: mpsc::Sender<Message>, lat
             }
         };
 
+        let first = if player.is_none() && native_id != 0 && matches!(first, Command::Load { .. }) {
+            pending.push_back(first);
+            Command::InitNative(native_id)
+        } else {
+            first
+        };
         if let Command::InitNative(wid) = first {
+            native_id = wid;
             if player.is_none() && wid != 0 {
                 let events = tx.clone();
+                // A retiring event loop must never read the next player's generation.
+                active_gen = Arc::new(AtomicU64::new(0));
                 let gen_ref = active_gen.clone();
                 match MpvPlayer::prewarm_native(wid, move |e| {
                     let g = gen_ref.load(Ordering::Acquire);
@@ -140,7 +163,15 @@ pub(super) fn worker(rx: mpsc::Receiver<Command>, tx: mpsc::Sender<Message>, lat
                 })
                 .recv()
                 {
-                    Ok(Ok(p)) => player = Some(Arc::new(p)),
+                    Ok(Ok(p)) => {
+                        if let Some(value) = volume {
+                            let _ = p.set_volume(value);
+                        }
+                        if let Some(value) = muted {
+                            let _ = p.set_mute(value);
+                        }
+                        player = Some(Arc::new(p));
+                    }
                     Ok(Err(e)) => {
                         let _ = tx.send(Message::Event(
                             latest_gen.load(Ordering::Acquire),
@@ -159,7 +190,21 @@ pub(super) fn worker(rx: mpsc::Receiver<Command>, tx: mpsc::Sender<Message>, lat
         }
 
         if player.is_none() {
-            pending.push_back(first);
+            if native_id == 0 {
+                pending.push_back(first);
+                continue;
+            }
+            // After idle unload a fresh Load resets transport state.
+            // Keep only the latest preferences until that Load arrives.
+            match first {
+                Command::Volume(v) => volume = Some(v),
+                Command::Mute(m) => muted = Some(m),
+                Command::Smooth(on) => {
+                    pending.retain(|c| !matches!(c, Command::Smooth(_)));
+                    pending.push_back(Command::Smooth(on));
+                }
+                _ => {}
+            }
             continue;
         }
 
@@ -232,8 +277,14 @@ pub(super) fn worker(rx: mpsc::Receiver<Command>, tx: mpsc::Sender<Message>, lat
                     let pos = p.property("time-pos").ok().and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
                     p.seek_exact((pos + delta).max(0.0))?;
                 }
-                Command::Volume(value) => p.set_volume(value)?,
-                Command::Mute(value) => p.set_mute(value)?,
+                Command::Volume(value) => {
+                    p.set_volume(value)?;
+                    volume = Some(value);
+                }
+                Command::Mute(value) => {
+                    p.set_mute(value)?;
+                    muted = Some(value);
+                }
                 Command::Speed(value) => {
                     p.set_speed(value)?;
                     speed = value;

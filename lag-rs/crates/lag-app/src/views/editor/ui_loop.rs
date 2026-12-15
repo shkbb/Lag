@@ -18,7 +18,9 @@ pub(super) fn run(
     state: &Rc<RefCell<EditorRuntime>>,
     events: mpsc::Receiver<UiMessage>,
     mpv_player: Rc<RefCell<Option<Arc<MpvPlayer>>>>,
+    start_worker: impl FnOnce() + 'static,
 ) {
+    let mut start_worker = Some(start_worker);
     // ── Native video surface + overlay window (player v2 engine, see editor/native.rs) ──
     let host: Rc<RefCell<Option<super::native::EditorHost>>> = Rc::new(RefCell::new(None));
     let host_failed = Rc::new(Cell::new(false));
@@ -51,15 +53,18 @@ pub(super) fn run(
     let st_timer = state.clone();
     let mut was_visible = true;
     timer.start(TimerMode::Repeated, Duration::from_millis(33), move || {
-        let _ = &keep_timer;
+        // Drain export messages even in the tray, at a slower cadence.
         let mut s = st_timer.borrow_mut();
         let Some(ui) = s.ui.upgrade() else {
             return;
         };
         let vm = ui.global::<EditorVM>();
-        let visible = ui.window().is_visible()
-            && !ui.window().is_minimized()
-            && ui.global::<MainVM>().get_current_page() == Page::Editor;
+        let shown = ui.window().is_visible() && !ui.window().is_minimized();
+        let interval = Duration::from_millis(if shown { 33 } else { 400 });
+        if keep_timer.interval() != interval {
+            keep_timer.set_interval(interval);
+        }
+        let visible = shown && ui.global::<MainVM>().get_current_page() == Page::Editor;
         if was_visible && !visible {
             s.model.is_playing = false;
             let _ = s.commands.send(MpvCommand::Pause(true));
@@ -73,6 +78,9 @@ pub(super) fn run(
             if let Some(hwnd) = crate::shell::nofocus::hwnd(ui.window()) {
                 match super::native::EditorHost::new(&ui, hwnd) {
                     Ok(h) => {
+                        if let Some(start) = start_worker.take() {
+                            start();
+                        }
                         let _ = s.commands.send(MpvCommand::InitNative(h.wid()));
                         vm.set_native_video(true);
                         *host.borrow_mut() = Some(h);

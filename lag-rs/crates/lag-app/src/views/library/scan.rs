@@ -29,6 +29,10 @@ impl ThumbnailMemCache {
         Some(format!("{}|{ticks}", thumb_path.to_string_lossy()))
     }
 
+    pub(super) fn lookup(&self, key: &str) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+        self.map.get(key).cloned()
+    }
+
     #[cfg(test)]
     pub fn get(&self, thumb_path: &Path) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
         let key = Self::key_for(thumb_path)?;
@@ -131,6 +135,7 @@ pub fn scan_library_phase1(
     // OrderByDescending CreationTime, preserving pattern order on ties (LibraryViewModel.cs:197-200, 391).
     files.sort_by(|a, b| b.creation_ft.cmp(&a.creation_ft).then_with(|| a.rank.cmp(&b.rank)));
 
+    let compact = files.len() > super::thumbnails::COMPACT_AFTER;
     let mut clips = Vec::with_capacity(files.len());
     let mut sig = String::with_capacity(files.len() * 64);
 
@@ -192,7 +197,7 @@ pub fn scan_library_phase1(
             is_image: is_img,
             file_path,
             thumbnail_path: thumb_path,
-            thumbnail: cached_thumb,
+            thumbnail: cached_thumb.map(|b| if compact { super::thumbnails::sidebar_preview(&b) } else { b }),
             duration_ticks,
             created_date: f.created_local,
             file_size: f.len,

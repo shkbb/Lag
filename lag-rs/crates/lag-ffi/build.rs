@@ -3,6 +3,10 @@
 use std::{env, path::PathBuf};
 
 fn main() {
+    // The generated bindings and packaged libraries target the Windows ABI.
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        return;
+    }
     let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let ffmpeg =
         env::var("LAG_FFMPEG_DIR").map(PathBuf::from).unwrap_or_else(|_| dir.join("../../../InstantReplay/ffmpeg"));

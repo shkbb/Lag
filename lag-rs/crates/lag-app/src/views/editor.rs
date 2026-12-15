@@ -70,10 +70,12 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
     let (commands, rx) = mpsc::channel();
     let (messages_tx, events) = mpsc::channel();
     let tx_w = messages_tx.clone();
-    std::thread::Builder::new()
-        .name("Lag.EditorMpv".into())
-        .spawn(move || mpv_worker(rx, tx_w))
-        .expect("editor mpv control worker");
+    let start_worker = move || {
+        std::thread::Builder::new()
+            .name("Lag.EditorMpv".into())
+            .spawn(move || mpv_worker(rx, tx_w))
+            .expect("editor mpv control worker");
+    };
 
     let mpv_player = Rc::new(RefCell::new(None::<Arc<MpvPlayer>>));
 
@@ -91,5 +93,5 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
     bind_text(ui, &state);
     bind_export(ui, &state);
     bind_montage(ui, &state);
-    ui_loop::run(ui, &state, events, mpv_player);
+    ui_loop::run(ui, &state, events, mpv_player, start_worker);
 }

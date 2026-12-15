@@ -3,6 +3,7 @@
 use crate::{AppWindow, PlayerClip, PlayerOverlayVM, PlayerOverlayWindow, PlayerVM};
 use crate::ComponentHandle;
 use std::rc::Rc;
+use slint::Model;
 
 pub(super) fn sidebar_totals(clips: &[crate::app_ctx::SharedClip]) -> (u64, u64) {
     let total_ticks: i64 = clips.iter().map(|c| c.duration_ticks.max(0)).sum();
@@ -27,23 +28,25 @@ pub(super) fn header_meta_for(c: &crate::app_ctx::SharedClip) -> String {
 }
 
 pub(super) fn build_player_clips(clips: &[crate::app_ctx::SharedClip]) -> Vec<PlayerClip> {
-    clips
-        .iter()
-        .map(|c| PlayerClip {
-            path: c.file_path.as_str().into(),
-            title: c.display_name().into(),
-            meta: c.short_meta().into(),
-            header_meta: header_meta_for(c).into(),
-            is_image: c.is_image,
-            thumbnail: c.thumbnail.as_ref().map(|b| slint::Image::from_rgba8(b.clone())).unwrap_or_default(),
-        })
-        .collect()
+    clips.iter().map(player_clip).collect()
+}
+
+fn player_clip(c: &crate::app_ctx::SharedClip) -> PlayerClip {
+    PlayerClip {
+        path: c.file_path.as_str().into(),
+        title: c.display_name().into(),
+        meta: c.short_meta().into(),
+        header_meta: header_meta_for(c).into(),
+        is_image: c.is_image,
+        thumbnail: c.thumbnail.as_ref().map(|b| slint::Image::from_rgba8(b.clone())).unwrap_or_default(),
+    }
 }
 
 pub(super) fn sync_sidebar_from_shared(
     ui: &AppWindow,
     overlay: Option<&PlayerOverlayWindow>,
     clips: &[crate::app_ctx::SharedClip],
+    changed: Option<&[usize]>,
 ) {
     let vm = ui.global::<PlayerVM>();
     let (seconds, bytes) = sidebar_totals(clips);
@@ -53,10 +56,26 @@ pub(super) fn sync_sidebar_from_shared(
     } else {
         format!("{:.0} MB", bytes as f64 / 1_048_576.0)
     };
-    let items = build_player_clips(clips);
+    let rows = vm.get_clips();
+    let overlay_rows = overlay.map(|o| o.global::<PlayerOverlayVM>().get_clips());
+    if let Some(indices) = changed.filter(|_| rows.row_count() == clips.len()
+        && overlay_rows.as_ref().is_none_or(|r| r.row_count() == clips.len())) {
+        for &i in indices {
+            let item = player_clip(&clips[i]);
+            rows.set_row_data(i, item.clone());
+            if let Some(other) = &overlay_rows {
+                other.set_row_data(i, item);
+            }
+        }
+    } else {
+        let items = build_player_clips(clips);
+        vm.set_clips(Rc::new(slint::VecModel::from(items.clone())).into());
+        if let Some(ov) = overlay {
+            ov.global::<PlayerOverlayVM>().set_clips(Rc::new(slint::VecModel::from(items)).into());
+        }
+    }
     vm.set_total_duration(total_duration.clone().into());
     vm.set_total_size(total_size.clone().into());
-    vm.set_clips(Rc::new(slint::VecModel::from(items.clone())).into());
     if vm.get_has_clip() {
         let cur = vm.get_path();
         if let Some(active) = clips.iter().find(|c| c.file_path == cur.as_str()) {
@@ -68,6 +87,5 @@ pub(super) fn sync_sidebar_from_shared(
         let ovm = ov.global::<PlayerOverlayVM>();
         ovm.set_total_duration(total_duration.into());
         ovm.set_total_size(total_size.into());
-        ovm.set_clips(Rc::new(slint::VecModel::from(items)).into());
     }
 }

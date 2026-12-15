@@ -6,8 +6,10 @@ license.workspace = true
 
 [dependencies]
 lag-ffi = { workspace = true }
-lag-audio = { workspace = true }
 log = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+lag-audio = { workspace = true }
 windows-core = { workspace = true }
 windows = { workspace = true, features = [
     "Foundation", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11",
@@ -24,5 +26,5 @@ windows-future = "0.3"
 
 windows-numerics = "0.3"
 
-[dev-dependencies]
+[target.'cfg(windows)'.dev-dependencies]
 lag-core = { workspace = true }

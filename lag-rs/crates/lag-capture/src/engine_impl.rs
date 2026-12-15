@@ -975,7 +975,7 @@ fn start_session(shared: &Arc<Shared>, session: SessionTarget) {
         };
         let fps_hint = if opts.max_fps > 0 { opts.max_fps } else { 120 };
         let enc = VideoEncoder::new(&d3d, choice, out_w, out_h, opts.bitrate_kbps, opts.preset, fps_hint)?;
-        let ring = Arc::new(PacketRing::new(opts.buffer_seconds));
+        let ring = Arc::new(PacketRing::live_video(opts.buffer_seconds));
         let pipeline = Arc::new(Mutex::new(Pipeline {
             encoder: enc,
             grid: CadenceGrid::new(if opts.max_fps > 0 { opts.max_fps as i64 } else { 0 }),
@@ -1168,7 +1168,7 @@ fn maybe_adapt_fps_hint(shared: &Arc<Shared>, p: &mut Pipeline, elapsed_us: i64)
             return;
         }
     };
-    lock(&shared.state).ring = Some(Arc::new(PacketRing::new(opts.buffer_seconds)));
+    lock(&shared.state).ring = Some(Arc::new(PacketRing::live_video(opts.buffer_seconds)));
     log::info!("[fps-adapt] new encoder live, disposing old ...");
     p.encoder = fresh; // old encoder drops here
     log::info!("[fps-adapt] done \u{2014} fixed-bitrate fps-hint {hint}\u{2192}{measured}, buffer reset.");
@@ -1217,9 +1217,21 @@ fn log_capture_stats(shared: &Arc<Shared>) {
     if df > 0 {
         let conv = (t.convert_us - w.convert0) as f64 / 1000.0 / df as f64;
         let enc = (t.encode_us - w.encode0) as f64 / 1000.0 / df as f64;
+        let (audio_bytes, carry) = {
+            let st = lock(&shared.state);
+            let audio = st.session.as_ref().and_then(|s| s.audio.as_ref());
+            let bytes = audio.map_or(0, |a| a.rings.iter().map(|r| r.bytes()).sum::<usize>());
+            (bytes, st.carry.clone())
+        };
+        let carry_bytes = carry.as_ref().map_or(0, |c| {
+            c.video.iter().chain(c.audio.iter().flat_map(|t| &t.packets)).map(|p| p.data.len()).sum::<usize>()
+        });
+        let audio_mib = audio_bytes as f64 / 1048576.0;
+        let carry_mib = carry_bytes as f64 / 1048576.0;
+        let seconds = ring.as_ref().map_or(0.0, |r| r.buffered_seconds());
         let video_mib = ring.as_ref().map_or(0, |r| r.bytes()) as f64 / 1048576.0;
         log::info!(
-            "[capture] encoded {:.0} fps (wgc {:.0}) | convert {conv:.1}ms + encode {enc:.1}ms/frame | preset p{preset} | grid {:.0}fps, {drops} off-slot | live video {video_mib:.1} MiB",
+            "[capture] encoded {:.0} fps (wgc {:.0}) | convert {conv:.1}ms + encode {enc:.1}ms/frame | preset p{preset} | grid {:.0}fps, {drops} off-slot | live video {video_mib:.1} MiB ({seconds:.1}s), audio {audio_mib:.1} MiB, carry {carry_mib:.1} MiB",
             df as f64 / secs,
             dcap as f64 / secs,
             fps
@@ -1344,7 +1356,11 @@ fn trim_carry_over(shared: &Arc<Shared>) {
     let mut st = lock(&shared.state);
     let Some(carry) = st.carry.as_ref() else { return };
     let live = st.ring.as_ref().map_or(0.0, |r| r.buffered_seconds());
-    let room = st.options.buffer_seconds - live;
+    let room = if st.ring.as_ref().is_some_and(|r| !r.can_prepend()) {
+        0.0
+    } else {
+        st.options.buffer_seconds - live
+    };
     let trimmed = if room > 0.5 { carry.trimmed_to_last(room) } else { Trimmed::Gone };
     match trimmed {
         Trimmed::Same => {}
@@ -1376,7 +1392,7 @@ fn new_clip_path(library: &str, format: &str) -> String {
 fn save_replay(shared: &Arc<Shared>) -> Option<String> {
     // Snapshot audio and video from the same session even during a target switch.
     let st = lock(&shared.state);
-    let carry = st.carry.clone();
+    let mut carry = st.carry.clone();
     let opts = st.options.clone();
     let choice = st.encoder_choice.clone();
     let pipeline = st.session.as_ref().map(|s| s.pipeline.clone());
@@ -1390,6 +1406,9 @@ fn save_replay(shared: &Arc<Shared>) -> Option<String> {
         }
         let min_start = audio.and_then(|a| a.rings.iter().filter_map(|r| r.oldest_pts_us()).max());
         let (video, base) = ring.snapshot(min_start);
+        if !ring.can_prepend() && !video.is_empty() {
+            carry = None;
+        }
         if !video.is_empty() {
             if let Some(a) = audio {
                 live_audio = a.tracks_with(|r| r.snapshot_rebased_from(base));

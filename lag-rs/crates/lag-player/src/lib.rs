@@ -192,11 +192,13 @@ impl MpvPlayer {
         ] {
             check(unsafe { mpv_observe_property(handle.raw(), id, cstr(name)?.as_ptr(), format) })?;
         }
+        let embedded = options.iter().any(|(key, _)| *key == "wid");
         let quit = Arc::new(AtomicBool::new(false));
         let (h, q) = (handle.clone(), quit.clone());
         let events = thread::Builder::new()
             .name("Lag.MpvEvents".into())
             .spawn(move || {
+                let mut video_retry = false;
                 while !q.load(Ordering::Acquire) {
                     // Copy event payloads before the next wait_event invalidates them.
                     let event = unsafe { &*mpv_wait_event(h.raw(), 0.1) };
@@ -221,6 +223,7 @@ impl MpvPlayer {
                                 }
                             }
                             MPV_EVENT_FILE_LOADED => {
+                                video_retry = false;
                                 callback(PlayerEvent::AudioTracks(audio_tracks(&h)));
                                 Some(PlayerEvent::FileLoaded)
                             }
@@ -228,6 +231,32 @@ impl MpvPlayer {
                                 let w = h.property("dwidth").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
                                 let h = h.property("dheight").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
                                 Some(PlayerEvent::VideoSize(w, h))
+                            }
+                            MPV_EVENT_PLAYBACK_RESTART if embedded => {
+                                // mpv also emits RESTART for audio-only playback. Never
+                                // expose an unpainted HWND over the Slint background.
+                                let vo = h.property("current-vo").unwrap_or_default();
+                                let width = h.property("dwidth").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                                let height = h.property("dheight").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+                                if native_frame_ready(&vo, width, height) {
+                                    Some(PlayerEvent::PlaybackRestart)
+                                } else if h.property("idle-active").as_deref() == Ok("yes") {
+                                    None
+                                } else {
+                                    log::warn!("[MpvEngine] missing video output: vo={vo:?}, size={width}x{height}, vid={:?}, hwdec={:?}",
+                                        h.property("vid"), h.property("hwdec-current"));
+                                    // mpv may deselect video after a VO failure while
+                                    // continuing audio. Re-select once per file, without
+                                    // reloading a cloud URL or losing playback position.
+                                    if !video_retry && h.property("vid").as_deref() == Ok("no") {
+                                        video_retry = true;
+                                        let rc = mpv_set_property_string(h.raw(), c"vid".as_ptr(), c"auto".as_ptr());
+                                        if rc >= 0 && h.property("vid").as_deref() != Ok("no") {
+                                            continue;
+                                        }
+                                    }
+                                    Some(PlayerEvent::Error("mpv: no video output".into()))
+                                }
                             }
                             MPV_EVENT_PLAYBACK_RESTART => Some(PlayerEvent::PlaybackRestart),
                             MPV_EVENT_END_FILE if !event.data.is_null() => {
@@ -392,11 +421,17 @@ impl Drop for MpvPlayer {
     }
 }
 
-/// Exact libmpv options for Player v2 native child-window playback (`docs/PLAYER_DESIGN.md`).
+fn native_frame_ready(vo: &str, width: u32, height: u32) -> bool {
+    !matches!(vo, "" | "null" | "no") && width > 0 && height > 0
+}
+
+/// Native child-window playback options (see docs/PLAYER_DESIGN.md).
 pub fn native_mpv_options(wid: isize) -> Vec<(&'static str, String)> {
     vec![
         ("config", "no".into()),
-        ("vo", "gpu-next".into()),
+        // Keep the fast path first. If its swapchain cannot be initialized, mpv
+        // can still render into the same HWND with a different video output.
+        ("vo", "gpu-next,gpu,direct3d".into()),
         ("gpu-api", "d3d11".into()),
         ("hwdec", "d3d11va".into()),
         ("hwdec-codecs", "all".into()),
@@ -433,6 +468,15 @@ pub fn native_mpv_options(wid: isize) -> Vec<(&'static str, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn audio_clock_alone_cannot_reveal_native_surface() {
+        assert!(!native_frame_ready("", 0, 0));
+        assert!(!native_frame_ready("null", 2580, 1080));
+        assert!(!native_frame_ready("gpu-next", 0, 1080));
+        assert!(native_frame_ready("gpu-next", 2580, 1080));
+        assert!(native_frame_ready("direct3d", 1920, 1080));
+    }
 
     #[test]
     fn native_options_are_accepted_by_libmpv() {

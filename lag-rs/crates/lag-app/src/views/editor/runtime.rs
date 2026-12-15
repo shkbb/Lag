@@ -408,6 +408,35 @@ impl EditorRuntime {
         }
     }
 
+    pub(super) fn patch_sidebar(&mut self, clips: &[crate::app_ctx::SharedClip], indices: &[usize]) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let rows = ui.global::<EditorVM>().get_clips();
+        let mut pending = indices.iter().copied().peekable();
+        let mut row = 0;
+        for (i, clip) in clips.iter().enumerate() {
+            if pending.peek().is_none() {
+                break;
+            }
+            if pending.peek() == Some(&i) {
+                pending.next();
+                if !clip.is_image {
+                    let Some(mut item) = rows.row_data(row).filter(|r| r.path.as_str() == clip.file_path) else {
+                        self.sync_clips_from_shared(clips);
+                        return;
+                    };
+                    item.meta = clip.short_meta().into();
+                    item.has_thumbnail = clip.thumbnail.is_some();
+                    item.thumbnail = clip.thumbnail.as_ref().map(|b| Image::from_rgba8(b.clone())).unwrap_or_default();
+                    if clip.duration_ticks > 0 {
+                        self.sidebar_durations.insert(clip.file_path.clone(), clip.duration_ticks as f64 / 1e7);
+                    }
+                    rows.set_row_data(row, item);
+                }
+            }
+            row += usize::from(!clip.is_image);
+        }
+    }
+
     pub(super) fn sync_clips_from_shared(&mut self, clips: &[crate::app_ctx::SharedClip]) {
         self.sidebar_durations.clear();
         let items: Vec<EditorClipItem> = editable_clips(clips)

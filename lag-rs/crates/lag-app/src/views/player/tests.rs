@@ -4,6 +4,23 @@ use std::{collections::VecDeque, sync::mpsc};
 use super::{host::*, session::*, sidebar::*, worker::*};
 
 #[test]
+fn missing_output_hides_surface_until_video_recovers() {
+    let mut s = PlayerSessionState::default();
+    let gen = s.begin_load("replay.mp4");
+    s.on_worker_load_started(gen);
+    s.apply_event(gen, &PlayerEvent::FileLoaded, false);
+    s.apply_event(gen, &PlayerEvent::Position(2.858), false);
+    assert!(!s.video_ready);
+    s.apply_event(gen, &PlayerEvent::Error("mpv: no video output".into()), false);
+    assert!(!s.video_ready && !s.error.is_empty());
+    s.apply_event(gen, &PlayerEvent::PlaybackRestart, false);
+    assert!(s.video_ready && s.error.is_empty());
+    s.begin_stop();
+    s.apply_event(gen, &PlayerEvent::PlaybackRestart, false);
+    assert!(!s.video_ready);
+}
+
+#[test]
 fn clock_matches_csharp() {
     assert_eq!(clock(0.0), "0:00.000");
     assert_eq!(clock(65.123), "1:05.123");

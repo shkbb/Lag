@@ -41,9 +41,15 @@ pub(super) fn with_registered_state(id: u64, f: impl FnOnce(&mut LibraryState)) 
     }
 }
 
+type PreviewRequest = (u64, Vec<(String, String, bool)>);
+
 pub(super) struct LibraryState {
     pub(super) registry_id: u64,
     publish_timer: slint::Timer,
+    dirty: RefCell<std::collections::BTreeSet<usize>>,
+    previews: HashMap<String, slint::SharedPixelBuffer<slint::Rgba8Pixel>>,
+    preview_epoch: Arc<AtomicU64>,
+    preview_queue: Option<std::sync::mpsc::Sender<PreviewRequest>>,
     pub(super) ctx: Rc<AppCtx>,
     pub(super) ui: crate::Weak<crate::AppWindow>,
     pub(super) meta_store: Option<ClipMetadataStore>,
@@ -107,6 +113,10 @@ impl LibraryState {
             thumb_cache_dir,
             mem_cache: Arc::new(Mutex::new(ThumbnailMemCache::default())),
             publish_timer: slint::Timer::default(),
+            dirty: RefCell::default(),
+            previews: HashMap::new(),
+            preview_epoch: Arc::new(AtomicU64::new(0)),
+            preview_queue: None,
             refresh_gen: Arc::new(AtomicU64::new(0)),
             published_signature: None,
             clips: Vec::new(),
@@ -135,6 +145,7 @@ impl LibraryState {
 
     pub(super) fn publish_clips(&self) {
         self.publish_timer.stop();
+        self.dirty.borrow_mut().clear();
         let shared: Vec<crate::app_ctx::SharedClip> = self.clips.iter().map(Into::into).collect();
         self.ctx.set_clips(shared);
     }
@@ -148,7 +159,7 @@ impl LibraryState {
 
     pub(super) fn to_card_data(&self, clip_idx: usize) -> LibraryCardData {
         let c = &self.clips[clip_idx];
-        let (thumbnail, has_thumbnail) = match &c.thumbnail {
+        let (thumbnail, has_thumbnail) = match self.previews.get(&c.file_path).or(c.thumbnail.as_ref()) {
             Some(buf) => (Image::from_rgba8(buf.clone()), true),
             None => (Image::default(), false),
         };
@@ -314,6 +325,63 @@ impl LibraryState {
         }
         self.visible_window = (new_first, new_last);
         self.rebuild_clip_to_visible_pos();
+        self.request_previews();
+    }
+
+    fn request_previews(&mut self) {
+        let epoch = self.preview_epoch.fetch_add(1, Ordering::Relaxed) + 1;
+        self.previews.retain(|path, _| {
+            self.clip_path_to_idx.get(path).is_some_and(|i| self.clip_to_visible_pos.contains_key(i))
+        });
+        let missing: Vec<_> = self.clip_to_visible_pos.keys().filter_map(|&idx| {
+            let c = &self.clips[idx];
+            let thumb = c.thumbnail.as_ref()?;
+            (thumb.width().max(thumb.height()) <= 128 && !self.previews.contains_key(&c.file_path))
+                .then(|| (c.file_path.clone(), c.thumbnail_path.clone(), c.is_image))
+        }).collect();
+        if missing.is_empty() {
+            return;
+        }
+        // Only one worker per library. Discard obsolete scroll requests before disk I/O.
+        let cache = self.mem_cache.clone();
+        let current = self.preview_epoch.clone();
+        let id = self.registry_id;
+        let tx = self.preview_queue.get_or_insert_with(|| {
+            let (tx, rx) = std::sync::mpsc::channel::<PreviewRequest>();
+            let _ = std::thread::Builder::new().name("Lag.Preview".into()).spawn(move || {
+                for (generation, jobs) in rx {
+                    for (path, file, screenshot) in jobs {
+                        if current.load(Ordering::Relaxed) != generation {
+                            break;
+                        }
+                        let file = Path::new(&file);
+                        let key = ThumbnailMemCache::key_for(file);
+                        let cached = key.as_ref().and_then(|k| cache.lock().ok()?.lookup(k));
+                        let pixels = cached.or_else(|| {
+                            let buf = decode_image_to_buffer(file, screenshot.then_some(640)).ok()?;
+                            if let Ok(mut cache) = cache.lock() {
+                                cache.insert(file, buf.clone());
+                            }
+                            Some(buf)
+                        });
+                        let Some(buf) = pixels else { continue };
+                        let _ = slint::invoke_from_event_loop(move || {
+                            with_registered_state(id, |st| {
+                                if st.preview_epoch.load(Ordering::Relaxed) != generation {
+                                    return;
+                                }
+                                if let Some(&idx) = st.clip_path_to_idx.get(&path) {
+                                    st.previews.insert(path, buf);
+                                    st.update_visible_card(idx);
+                                }
+                            });
+                        });
+                    }
+                }
+            });
+            tx
+        });
+        let _ = tx.send((epoch, missing));
     }
 
     pub(super) fn update_visible_card(&self, clip_idx: usize) {
@@ -510,6 +578,7 @@ impl LibraryState {
     pub(super) fn apply_hydration_batch(&mut self, ui: &crate::AppWindow, batch: Vec<HydrateResult>) {
         let _ = ui;
         let mut any_changed = false;
+        let mut need_previews = false;
         for item in batch {
             let Some(&idx) = self.clip_path_to_idx.get(&item.file_path) else {
                 continue;
@@ -517,6 +586,13 @@ impl LibraryState {
             let c = &mut self.clips[idx];
             let mut changed = false;
             if let Some(buf) = item.buffer {
+                if let Some(full) = item.large {
+                    if self.clip_to_visible_pos.contains_key(&idx) {
+                        self.previews.insert(c.file_path.clone(), full);
+                    }
+                } else if self.clip_to_visible_pos.contains_key(&idx) && buf.width().max(buf.height()) <= 128 {
+                    need_previews = true;
+                }
                 c.thumbnail = Some(buf);
                 changed = true;
             }
@@ -526,15 +602,25 @@ impl LibraryState {
             }
             if changed {
                 any_changed = true;
+                self.dirty.get_mut().insert(idx);
                 self.update_visible_card(idx);
             }
         }
-        // Visible cards are updated immediately. Coalesce full Player/Editor rebuilds
+        if need_previews {
+            self.request_previews();
+        }
+        // Visible cards are updated immediately. Coalesce incremental Player/Editor updates
         // without postponing the first deadline on a continuous stream of results.
         if any_changed && !self.publish_timer.running() {
             let id = self.registry_id;
             self.publish_timer.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(50), move || {
-                with_registered_state(id, |st| st.publish_clips());
+                with_registered_state(id, |st| {
+                    let dirty = st.dirty.take();
+                    let changes = dirty.iter().filter_map(|&i| st.clips.get(i).map(|c| (i, c.into()))).collect();
+                    if st.clips.len() != st.ctx.clips().len() || !st.ctx.patch_clips(changes) {
+                        st.publish_clips();
+                    }
+                });
             });
         }
     }
@@ -656,6 +742,7 @@ impl LibraryState {
                     } else {
                         // cloud cards from before keep their decoded thumbnails
                         let cloud_cards: Vec<ClipEntry> = st.clips.iter().filter(|c| c.is_cloud_only()).cloned().collect();
+                        st.previews.clear();
                         st.clips = built;
                         st.clips.extend(cloud_cards);
                         let cloud_view = st.cloud.clone();

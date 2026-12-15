@@ -70,5 +70,17 @@ mod tests {
         let back = s.get_groups().row_data(0).unwrap();
         assert_eq!(back.title, "T");
         assert_eq!(back.rows.row_data(0).unwrap().selected, 3);
+
+        // Hydration updates existing Slint models through the interpreter bridge.
+        let player = ui.global::<PlayerVM>();
+        let rows = vec![PlayerClip { path: "a".into(), ..Default::default() },
+                        PlayerClip { path: "b".into(), ..Default::default() }];
+        player.set_clips(slint::ModelRc::new(slint::VecModel::from(rows)));
+        let existing = player.get_clips();
+        let mut second = existing.row_data(1).unwrap();
+        second.meta = "2:00".into();
+        existing.set_row_data(1, second);
+        assert_eq!(player.get_clips().row_data(1).unwrap().meta, "2:00");
+        assert_eq!(player.get_clips().row_data(0).unwrap().path, "a");
     }
 }

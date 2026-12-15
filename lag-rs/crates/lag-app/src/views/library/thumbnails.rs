@@ -176,7 +176,33 @@ pub(super) struct HydrateTask {
     pub(super) has_thumbnail: bool,
 }
 
+pub(super) const COMPACT_AFTER: usize = 96;
+type Pixels = SharedPixelBuffer<Rgba8Pixel>;
+
+// The player and editor share one small preview. Full pixels are owned only by
+// visible rows and the bounded cache. Run the resample on a decode worker.
+pub(super) fn sidebar_preview(buf: &Pixels) -> Pixels {
+    let longest = buf.width().max(buf.height());
+    if longest <= 128 || buf.width() == 0 || buf.height() == 0 {
+        return buf.clone();
+    }
+    let side = |n: u32| (n as u64 * 128 / longest as u64).max(1) as u32;
+    let src = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(buf.width(), buf.height(), buf.as_bytes())
+        .expect("RGBA pixel buffer");
+    let small = image::imageops::thumbnail(&src, side(buf.width()), side(buf.height()));
+    Pixels::clone_from_slice(small.as_raw(), small.width(), small.height())
+}
+
+#[test]
+fn compact_preview_preserves_aspect_and_limits_both_axes() {
+    for (w, h, expected) in [(384, 216, (128, 72)), (216, 384, (72, 128)), (64, 36, (64, 36))] {
+        let buf = sidebar_preview(&Pixels::new(w, h));
+        assert_eq!((buf.width(), buf.height()), expected);
+    }
+}
+
 pub(super) struct HydrateResult {
+    pub(super) large: Option<Pixels>,
     pub(super) file_path: String,
     pub(super) buffer: Option<SharedPixelBuffer<Rgba8Pixel>>,
     pub(super) duration_ticks: i64,
@@ -325,6 +351,12 @@ pub(super) fn start_phase2_hydration(
     // invoke_from_event_loop closure must be Send! Rc<RefCell<LibraryState>> is !Send.
     // Instead, we store a thread_local UI-thread callback/state registry keyed by u64 id!
     let state_id = state.borrow().registry_id;
+    let compact = state.borrow().clips.len() > COMPACT_AFTER;
+    // Never queue a whole library of large buffers while the UI is busy.
+    let visible: std::collections::HashSet<String> = {
+        let st = state.borrow();
+        st.clip_to_visible_pos.keys().map(|&i| st.clips[i].file_path.clone()).collect()
+    };
     let _ = std::thread::Builder::new().name("lag-lib-hydrate".into()).spawn(move || {
         let canceled = || refresh_gen.load(Ordering::Acquire) != my_gen;
         if canceled() {
@@ -363,8 +395,13 @@ pub(super) fn start_phase2_hydration(
                     if let Some((buffer, duration_ticks)) =
                         hydrate_single_clip(task, &mem_cache, meta_store.as_ref(), &canceled)
                     {
+                        let (buffer, large) = if compact {
+                            (buffer.as_ref().map(sidebar_preview), buffer.filter(|_| visible.contains(&task.file_path)))
+                        } else {
+                            (buffer, None)
+                        };
                         if let Ok(mut q) = pending.lock() {
-                            q.push(HydrateResult { file_path: task.file_path.clone(), buffer, duration_ticks });
+                            q.push(HydrateResult { file_path: task.file_path.clone(), buffer, large, duration_ticks });
                         }
                         if !flush_scheduled.swap(true, Ordering::AcqRel) {
                             let pending_c = Arc::clone(&pending);
