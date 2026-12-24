@@ -76,7 +76,7 @@ figure { text-align:center }
 summary { font-size:1.15rem; font-weight:600; list-style:none; padding:14px 0; display:flex; justify-content:space-between; gap:1rem }
 summary::-webkit-details-marker { display:none }
 .qa summary:after { content:"+"; color:var(--accent) }
-.qa details[open] summary:after { content:"в€’" }
+.qa details[open] summary:after { content:"−" }
 details p { font-size:1rem; max-width:58ch; margin:0 0 1.2rem }
 footer { border-top:1px solid var(--edge) }
 @media(max-width:980px) {
@@ -90,7 +90,7 @@ footer { border-top:1px solid var(--edge) }
   .feature p { max-width:54ch }
 }
 @media(max-width:600px) {
-  header nav > a:nth-child(-n+2) { display:none }
+  header nav > a:nth-child(-n+3) { display:none }
   nav { gap:15px; font-size:.85rem }
   footer .bar { flex-wrap:wrap; gap:6px; padding-block:1.3rem }
   footer nav { flex-wrap:wrap }
@@ -134,12 +134,19 @@ h1,h2,summary,.eyebrow,p,.download { overflow-wrap:anywhere; hyphens:auto }
 .languages a:hover,.languages a:focus-visible { background:var(--bg-grouped) }
 .languages [aria-current] { color:var(--accent) }
 .languages [aria-current]:after { content:"✓" }
-:lang(ja) :is(h1,h2) { line-height:1.24; letter-spacing:-.025em }
+:lang(ja) :is(h1,h2) { word-break:auto-phrase; line-height:1.24; letter-spacing:-.025em }
 @media(max-width:760px) {
-  header nav > a:nth-child(-n+2),.languages summary span { display:none }
+  header nav > a:nth-child(-n+3),.languages summary span { display:none }
   .languages summary b { display:inline; font-weight:550 }
 }
 @media(max-width:420px) {
   .switch button { padding-inline:7px; gap:5px; font-size:.81rem }
   .download { padding-inline:16px; font-size:1rem }
 }
+
+.feature + .feature { border-top:1px solid var(--edge) }
+.feature .download { margin-top:28px }
+.feature b,.qa b { color:var(--label); font-weight:600 }
+h2 small { display:inline-block; vertical-align:middle; font:600 .9rem/1.5 ui-monospace,Consolas,monospace; letter-spacing:0;
+  color:var(--accent); border:1px solid currentColor; border-radius:20px; padding:1px 11px }
+figure img.strip { outline:0; border-radius:0 }

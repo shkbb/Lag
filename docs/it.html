@@ -27,11 +27,11 @@
 <meta property="og:title" content="Lag — Replay istantanei per Windows">
 <meta property="og:description" content="Con Alt + F10 salva da 30 secondi a 15 minuti di gioco. Taglia ed esporta le clip sul tuo PC. Gratis e open source.">
 <link rel="icon" href="media/lag.png">
-<link rel="stylesheet" href="style.css?v=17">
-<script defer src="app.js?v=17"></script>
+<link rel="stylesheet" href="style.css?v=18">
+<script defer src="app.js?v=18"></script>
 <header><div class="wrap bar">
 <a class="brand" href="it.html"><img src="media/lag.png" alt="" width="36" height="36">Lag</a>
-<nav><a href="#record">Registrazione</a><a href="#faq">Domande frequenti</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
+<nav><a href="#record">Registrazione</a><a href="#linux">Linux</a><a href="#faq">Domande frequenti</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
 <details class="languages">
 <summary aria-label="Lingua · Italiano">
 <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
@@ -71,7 +71,7 @@
 <button data-index="5" data-lead="Salva gli ultimi" data-time="15 minuti." aria-pressed="false" aria-label="15 minuti">15 min</button>
 </div>
 <a class="download" href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Setup.exe"><span aria-hidden="true">↓</span>Scarica per Windows</a>
-<div class="sub">Gratis · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">ZIP portatile</a></div>
+<div class="sub">Gratis · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">ZIP portatile</a><a href="#linux">Linux (beta)</a></div>
 </div>
 <div class="viewer">
 <a href="media/dark.webp" id="zoom"><img id="library" width="1050" height="710" fetchpriority="high" src="media/dark.webp" alt="Sei immagini di gioco nella raccolta di Lag. Apri a grandezza naturale."></a>
@@ -80,27 +80,48 @@
 </div></div></section>
 <div class="pad" id="record">
 <section class="wrap feature">
-<div><h2>Salva solo il round che conta.</h2>
-<p>Lag conserva gli ultimi minuti di gioco in memoria. I nuovi fotogrammi sostituiscono quelli più vecchi. Solo le clip che salvi diventano file nella raccolta.</p>
-<p>Registra una finestra o tutto lo schermo. Metti in pausa la registrazione durante una pausa per escluderla dalla clip.</p></div>
+<div><h2>Registrazione in background</h2>
+<p>Lag tiene in memoria gli ultimi minuti di gioco. Quando salvi un replay, diventano un file video nella tua libreria. Il resto viene eliminato.</p>
+<p>Puoi registrare la finestra di un gioco o un intero schermo. Il tempo in pausa non finisce nella clip.</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/presets.webp">
 <img src="media/presets.gif" width="840" height="620" loading="lazy" alt="Profili video e durata del replay">
 </picture></figure></section>
 <section class="wrap feature reverse">
-<div><h2>Una traccia per il microfono.</h2>
-<p>Registra il gioco e il microfono su tracce separate. Se una conversazione diventa privata, puoi rimuoverla durante il montaggio e mantenere l’audio del gioco.</p>
-<p>Scegli le app da registrare, attiva il microfono con un tasto o riduci il rumore di fondo con RNNoise.</p></div>
+<div><h2>Microfono su una traccia separata</h2>
+<p>L’audio del gioco e il microfono si possono salvare su tracce diverse. Così in seguito puoi togliere la tua voce e tenere il suono del gioco.</p>
+<p>Scegli tu quali app registrare. Ci sono anche il push-to-talk e la soppressione del rumore RNNoise.</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/audio.webp">
 <img src="media/audio.gif" width="840" height="620" loading="lazy" alt="Sorgenti audio e tracce separate">
 </picture></figure></section>
+<section class="wrap feature">
+<div><h2>Più schermi in un solo video</h2>
+<p>Lag può registrare tutti gli schermi insieme. Scegli una disposizione pronta oppure sposta e ridimensiona gli schermi a mano.</p>
+<p>Se in Windows è attivo l’HDR, anche la registrazione è in HDR. Puoi disattivarlo nelle impostazioni.</p></div>
+<figure><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="media/screens.webp">
+<img src="media/screens.gif" width="840" height="620" loading="lazy" alt="Disposizioni per tre schermi in Lag">
+</picture></figure></section>
+<section class="wrap feature reverse">
+<div><h2>Overlay</h2>
+<p>Avvia la registrazione, salva un replay, fai uno screenshot o cambia microfono senza uscire dal gioco.</p>
+<p>L’overlay è disattivato in partenza. Attivalo in <b>Impostazioni</b> → <b>Overlay</b> e aprilo con <span class="hotkey"><kbd>Alt</kbd> + <kbd>F6</kbd></span>.</p></div>
+<figure><img class="strip" src="media/overlay.webp" width="676" height="73" loading="lazy" alt="Overlay con i pulsanti per registrazione, replay, screenshot e microfono"></figure></section>
 </div>
-<section class="wrap qa" id="faq"><h2>Prima di giocare</h2><div>
+<section class="wrap feature" id="linux">
+<div><h2>Linux e il terminale <small>beta</small></h2>
+<p>Lag per Linux ha la stessa libreria, lo stesso lettore, lo stesso editor e le stesse impostazioni. Ci sono pacchetti per Debian, Ubuntu, Fedora e Arch, e un Flatpak.</p>
+<p>Lag CLI è Lag nel terminale, per Windows e Linux.</p>
+<p>Sono entrambe versioni beta, provate su pochi computer. Se qualcosa non funziona, scrivici su GitHub.</p>
+<a class="download" href="https://github.com/shkbb/Lag/releases/latest">Pacchetti su GitHub</a></div>
+<figure><img src="media/cli.webp" width="1153" height="736" loading="lazy" alt="Libreria delle clip in Lag CLI"></figure></section>
+<section class="wrap qa" id="faq"><h2>Domande</h2><div>
 <details><summary>Che PC mi serve?</summary><p>Windows 10 dalla versione 1903 o Windows 11 su x64. Lag verifica la disponibilità di NVIDIA NVENC, AMD AMF e Intel Quick Sync. Puoi anche codificare in H.264 con la CPU.</p></details>
 <details><summary>Dove trovo le clip?</summary><p>Scegli una cartella locale nelle impostazioni. Non serve un account. Se colleghi Google Drive, puoi anche caricare le clip nel tuo spazio personale.</p></details>
 <details><summary>Come condivido una clip?</summary><p>Apri la clip nell’editor, elimina i tempi morti ed esporta un video o una GIF. Puoi ritagliare l’inquadratura in 9:16, aggiungere testo e unire più clip.</p></details>
 <details><summary>Programma di installazione o ZIP?</summary><p>La versione installata si aggiorna automaticamente. Per quella portatile, estrai tutto il contenuto dello ZIP prima di aprire Lag.exe. Per aggiornarla scarica il nuovo ZIP.</p></details>
+<details><summary>Che cosa invia Lag su Internet?</summary><p>All’avvio Lag chiede a GitHub se ci sono aggiornamenti. Invia anche una telemetria anonima: il primo utilizzo e 10, 100, 1000 e 10.000 replay salvati, una volta ciascuno. Non contiene nomi, giochi o clip. Puoi disattivarla in <b>Impostazioni</b> → <b>Generale</b>. <a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Privacy</a></p></details>
 </div></section></main>
 <footer><div class="wrap bar"><b>Lag</b><nav><a href="https://github.com/shkbb/Lag/releases">Versioni</a><a href="https://github.com/shkbb/Lag/issues">Segnala un problema</a><a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/shkbb/Lag/blob/main/LICENSE">GPL v3</a></nav></div></footer>
 </html>

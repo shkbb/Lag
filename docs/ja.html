@@ -27,11 +27,11 @@
 <meta property="og:title" content="Lag — Windows 用リプレイ録画ソフト">
 <meta property="og:description" content="Alt + F10 で直前の30秒から15分間のプレイを保存。パソコンでクリップを編集して書き出せます。無料のオープンソースソフトです。">
 <link rel="icon" href="media/lag.png">
-<link rel="stylesheet" href="style.css?v=17">
-<script defer src="app.js?v=17"></script>
+<link rel="stylesheet" href="style.css?v=18">
+<script defer src="app.js?v=18"></script>
 <header><div class="wrap bar">
 <a class="brand" href="ja.html"><img src="media/lag.png" alt="" width="36" height="36">Lag</a>
-<nav><a href="#record">録画</a><a href="#faq">よくある質問</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
+<nav><a href="#record">録画</a><a href="#linux">Linux</a><a href="#faq">よくある質問</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
 <details class="languages">
 <summary aria-label="言語 · 日本語">
 <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
@@ -60,7 +60,7 @@
 <div class="intro">
 <div class="eyebrow">Windows 用リプレイ録画ソフト</div>
 <h1 aria-live="polite"><span>直前の</span><br><em id="time">2分間を保存。</em></h1>
-<p>ゲームを始める前に録画を開始。残したい場面があったら <span class="hotkey"><kbd>Alt</kbd> + <kbd>F10</kbd></span> を押すだけでクリップを保存できます。</p>
+<p>ゲームを始める前に録画を開始します。残したい場面があったら <span class="hotkey"><kbd>Alt</kbd> + <kbd>F10</kbd></span> を押すと、クリップとして保存されます。</p>
 <div class="timeline" role="group" aria-label="リプレイの長さ">
 <div class="ruler"></div>
 <button data-index="0" data-lead="直前の" data-time="30秒間を保存。" aria-pressed="false" aria-label="30秒">30秒</button>
@@ -71,7 +71,7 @@
 <button data-index="5" data-lead="直前の" data-time="15分間を保存。" aria-pressed="false" aria-label="15分">15分</button>
 </div>
 <a class="download" href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Setup.exe"><span aria-hidden="true">↓</span>Windows 版をダウンロード</a>
-<div class="sub">無料 · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">ポータブル版 ZIP</a></div>
+<div class="sub">無料 · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">ポータブル版 ZIP</a><a href="#linux">Linux (ベータ版)</a></div>
 </div>
 <div class="viewer">
 <a href="media/dark.webp" id="zoom"><img id="library" width="1050" height="710" fetchpriority="high" src="media/dark.webp" alt="Lag のライブラリに並ぶ6枚のゲーム画面。クリックで拡大。"></a>
@@ -80,27 +80,48 @@
 </div></div></section>
 <div class="pad" id="record">
 <section class="wrap feature">
-<div><h2>残したいラウンドだけを保存。</h2>
-<p>Lag は直近のプレイ映像をメモリに保持し、古いフレームを順次上書きします。保存したクリップだけがライブラリにファイルとして残ります。</p>
-<p>ウィンドウ単位でも画面全体でも録画できます。休憩中は録画を一時停止すれば、その時間はクリップに含まれません。</p></div>
+<div><h2>バックグラウンドで録画</h2>
+<p>Lag は直前の数分間のプレイをメモリに保持します。リプレイを保存すると動画ファイルになり、ライブラリに追加されます。保存しなかった部分は残りません。</p>
+<p>ゲームのウィンドウも画面全体も録画できます。一時停止中の時間はクリップに入りません。</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/presets.webp">
 <img src="media/presets.gif" width="840" height="620" loading="lazy" alt="録画プリセットとリプレイの長さ">
 </picture></figure></section>
 <section class="wrap feature reverse">
-<div><h2>マイク音声を別トラックに。</h2>
-<p>ゲーム音とマイク音声を別々に録音できます。プライベートな会話が入っても、編集時にゲーム音を残したまま会話だけを消せます。</p>
-<p>録音するアプリを選んだり、キーを押している間だけマイクを有効にしたり、RNNoise で雑音を抑えたりできます。</p></div>
+<div><h2>マイクは別のトラックに</h2>
+<p>ゲームの音とマイクを別々のトラックに保存できます。あとから自分の声だけを消して、ゲームの音を残せます。</p>
+<p>録音するアプリも選べます。プッシュトゥトークと RNNoise のノイズ抑制にも対応しています。</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/audio.webp">
 <img src="media/audio.gif" width="840" height="620" loading="lazy" alt="音声ソースと個別のトラック">
 </picture></figure></section>
+<section class="wrap feature">
+<div><h2>複数の画面を1本の動画に</h2>
+<p>すべての画面を同時に録画できます。用意されたレイアウトを選ぶか、画面をドラッグして位置と大きさを調整してください。</p>
+<p>Windows で HDR がオンのときは、録画も HDR になります。設定でオフにできます。</p></div>
+<figure><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="media/screens.webp">
+<img src="media/screens.gif" width="840" height="620" loading="lazy" alt="Lag の3画面用レイアウト">
+</picture></figure></section>
+<section class="wrap feature reverse">
+<div><h2>オーバーレイ</h2>
+<p>ゲームを離れずに、録画の開始、リプレイの保存、スクリーンショットの撮影、マイクの切り替えができます。</p>
+<p>初期設定ではオフです。<b>設定</b> → <b>オーバーレイ</b> でオンにして、<span class="hotkey"><kbd>Alt</kbd> + <kbd>F6</kbd></span> で開きます。</p></div>
+<figure><img class="strip" src="media/overlay.webp" width="676" height="73" loading="lazy" alt="録画、リプレイ、スクリーンショット、マイクのボタンが並ぶオーバーレイ"></figure></section>
 </div>
-<section class="wrap qa" id="faq"><h2>プレイを始める前に</h2><div>
+<section class="wrap feature" id="linux">
+<div><h2>Linux とターミナル <small>ベータ版</small></h2>
+<p>Linux 版のライブラリ、プレーヤー、エディター、設定は Windows 版と同じです。Debian、Ubuntu、Fedora、Arch 用のパッケージと Flatpak があります。</p>
+<p>Lag CLI はターミナルで使う Lag で、Windows と Linux に対応しています。</p>
+<p>どちらもベータ版で、確認できたパソコンはまだ多くありません。動かないところがあれば GitHub でお知らせください。</p>
+<a class="download" href="https://github.com/shkbb/Lag/releases/latest">GitHub のパッケージ</a></div>
+<figure><img src="media/cli.webp" width="1153" height="736" loading="lazy" alt="Lag CLI のクリップ一覧"></figure></section>
+<section class="wrap qa" id="faq"><h2>質問と回答</h2><div>
 <details><summary>動作環境を教えてください。</summary><p>Windows 10 バージョン 1903 以降または Windows 11 の x64 環境が必要です。Lag は NVIDIA NVENC、AMD AMF、Intel Quick Sync を検出します。CPU での H.264 エンコードにも対応しています。</p></details>
 <details><summary>クリップの保存先はどこですか？</summary><p>設定でパソコン内のフォルダーを指定します。アカウントは不要です。Google ドライブを接続すれば、自分のドライブにもアップロードできます。</p></details>
 <details><summary>プレイ動画を共有するには？</summary><p>エディターでクリップを開き、不要な部分をカットして動画や GIF として書き出します。9:16 への切り抜き、テキストの追加、複数のクリップの結合もできます。</p></details>
 <details><summary>インストーラー版と ZIP 版の違いは？</summary><p>インストーラー版は自動で更新されます。ポータブル版は ZIP ファイルをすべて展開してから Lag.exe を起動します。更新時は新しい ZIP ファイルをダウンロードしてください。</p></details>
+<details><summary>Lag はインターネットに何を送信しますか？</summary><p>起動時に GitHub へ更新を確認します。また、匿名テレメトリとして、初回の使用と、保存したリプレイが10、100、1,000、10,000件に達したことをそれぞれ1回だけ送信します。名前、ゲーム、クリップは含まれません。<b>設定</b> → <b>一般</b> でオフにできます。 <a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">プライバシー</a></p></details>
 </div></section></main>
 <footer><div class="wrap bar"><b>Lag</b><nav><a href="https://github.com/shkbb/Lag/releases">リリース</a><a href="https://github.com/shkbb/Lag/issues">不具合報告</a><a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">プライバシー</a><a href="https://github.com/shkbb/Lag/blob/main/LICENSE">GPL v3</a></nav></div></footer>
 </html>

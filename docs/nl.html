@@ -27,11 +27,11 @@
 <meta property="og:title" content="Lag — Gameclips voor Windows">
 <meta property="og:description" content="Bewaar met Alt + F10 de laatste 30 seconden tot 15 minuten van je game. Knip en exporteer clips op je eigen pc. Gratis en open source.">
 <link rel="icon" href="media/lag.png">
-<link rel="stylesheet" href="style.css?v=17">
-<script defer src="app.js?v=17"></script>
+<link rel="stylesheet" href="style.css?v=18">
+<script defer src="app.js?v=18"></script>
 <header><div class="wrap bar">
 <a class="brand" href="nl.html"><img src="media/lag.png" alt="" width="36" height="36">Lag</a>
-<nav><a href="#record">Opnemen</a><a href="#faq">Veelgestelde vragen</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
+<nav><a href="#record">Opnemen</a><a href="#linux">Linux</a><a href="#faq">Veelgestelde vragen</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
 <details class="languages">
 <summary aria-label="Taal · Nederlands">
 <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
@@ -71,7 +71,7 @@
 <button data-index="5" data-lead="Bewaar de laatste" data-time="15 minuten." aria-pressed="false" aria-label="15 minuten">15 min</button>
 </div>
 <a class="download" href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Setup.exe"><span aria-hidden="true">↓</span>Downloaden voor Windows</a>
-<div class="sub">Gratis · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">Draagbare ZIP</a></div>
+<div class="sub">Gratis · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">Draagbare ZIP</a><a href="#linux">Linux (bèta)</a></div>
 </div>
 <div class="viewer">
 <a href="media/dark.webp" id="zoom"><img id="library" width="1050" height="710" fetchpriority="high" src="media/dark.webp" alt="Zes spelbeelden in de Lag-bibliotheek. Open op ware grootte."></a>
@@ -80,27 +80,48 @@
 </div></div></section>
 <div class="pad" id="record">
 <section class="wrap feature">
-<div><h2>Bewaar alleen die ronde.</h2>
-<p>Lag houdt de laatste minuten van je game in het werkgeheugen. Nieuwe beelden vervangen de oude. Alleen de clips die je opslaat komen als bestand in je bibliotheek.</p>
-<p>Neem één venster of je hele scherm op. Pauzeer de opname tijdens een pauze om die buiten de clip te houden.</p></div>
+<div><h2>Opnemen op de achtergrond</h2>
+<p>Lag houdt de laatste minuten van je game in het geheugen. Als je een replay opslaat, komen ze als videobestand in je bibliotheek. De rest verdwijnt.</p>
+<p>Je kunt een gamevenster of een heel scherm opnemen. Tijd op pauze komt niet in de clip.</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/presets.webp">
 <img src="media/presets.gif" width="840" height="620" loading="lazy" alt="Videoprofielen en cliplengte">
 </picture></figure></section>
 <section class="wrap feature reverse">
-<div><h2>Je microfoon op een eigen spoor.</h2>
-<p>Neem je gamegeluid en microfoon apart op. Zo kun je een privégesprek wegknippen zonder het geluid van de game te verliezen.</p>
-<p>Kies van welke apps je geluid opneemt, gebruik push-to-talk of verminder achtergrondgeluid met RNNoise.</p></div>
+<div><h2>Microfoon op een eigen spoor</h2>
+<p>Het gamegeluid en je microfoon kunnen op aparte sporen worden opgeslagen. Zo kun je je stem later weghalen en het geluid van de game houden.</p>
+<p>Je kiest zelf welke apps worden opgenomen. Push-to-talk en ruisonderdrukking met RNNoise zijn ingebouwd.</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/audio.webp">
 <img src="media/audio.gif" width="840" height="620" loading="lazy" alt="Geluidsbronnen en aparte sporen">
 </picture></figure></section>
+<section class="wrap feature">
+<div><h2>Meerdere schermen in één video</h2>
+<p>Lag kan al je schermen tegelijk opnemen. Kies een kant-en-klare indeling, of versleep de schermen en pas het formaat zelf aan.</p>
+<p>Staat HDR aan in Windows, dan is de opname ook in HDR. Je kunt dit uitzetten in de instellingen.</p></div>
+<figure><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="media/screens.webp">
+<img src="media/screens.gif" width="840" height="620" loading="lazy" alt="Indelingen voor drie schermen in Lag">
+</picture></figure></section>
+<section class="wrap feature reverse">
+<div><h2>Overlay</h2>
+<p>Start de opname, sla een replay op, maak een screenshot of wissel van microfoon zonder de game te verlaten.</p>
+<p>De overlay staat standaard uit. Zet hem aan bij <b>Instellingen</b> → <b>Overlay</b> en open hem met <span class="hotkey"><kbd>Alt</kbd> + <kbd>F6</kbd></span>.</p></div>
+<figure><img class="strip" src="media/overlay.webp" width="676" height="73" loading="lazy" alt="Overlay met knoppen voor opname, replay, screenshot en microfoon"></figure></section>
 </div>
-<section class="wrap qa" id="faq"><h2>Voordat je speelt</h2><div>
+<section class="wrap feature" id="linux">
+<div><h2>Linux en de terminal <small>bèta</small></h2>
+<p>Lag voor Linux heeft dezelfde bibliotheek, speler, editor en instellingen. Er zijn pakketten voor Debian, Ubuntu, Fedora en Arch, en een Flatpak.</p>
+<p>Lag CLI is Lag in de terminal, voor Windows en Linux.</p>
+<p>Het zijn allebei bètaversies. Ze zijn op een klein aantal computers getest, dus laat het ons op GitHub weten als iets niet werkt.</p>
+<a class="download" href="https://github.com/shkbb/Lag/releases/latest">Pakketten op GitHub</a></div>
+<figure><img src="media/cli.webp" width="1153" height="736" loading="lazy" alt="Clipbibliotheek in Lag CLI"></figure></section>
+<section class="wrap qa" id="faq"><h2>Vragen</h2><div>
 <details><summary>Welke pc heb ik nodig?</summary><p>Windows 10 versie 1903 of hoger, of Windows 11, op x64. Lag zoekt naar NVIDIA NVENC, AMD AMF en Intel Quick Sync. Je kunt ook H.264 coderen met de processor.</p></details>
 <details><summary>Waar staan mijn clips?</summary><p>Je kiest een lokale map in de instellingen. Je hebt geen account nodig. Als je Google Drive koppelt, kun je er ook clips naartoe uploaden.</p></details>
 <details><summary>Hoe deel ik een clip?</summary><p>Open de clip in de editor, knip de wachttijd weg en exporteer een video of GIF. Je kunt het beeld bijsnijden tot 9:16, tekst toevoegen en clips samenvoegen.</p></details>
 <details><summary>Installatieprogramma of ZIP?</summary><p>De geïnstalleerde versie wordt automatisch bijgewerkt. Voor de draagbare versie pak je het hele ZIP-bestand uit voordat je Lag.exe opent. Download een nieuwe ZIP om bij te werken.</p></details>
+<details><summary>Wat verstuurt Lag via internet?</summary><p>Bij het starten vraagt Lag aan GitHub of er updates zijn. Het verstuurt ook anonieme telemetrie: het eerste gebruik en 10, 100, 1000 en 10.000 opgeslagen replays, elk één keer. Er staan geen namen, games of clips in. Je kunt het uitzetten bij <b>Instellingen</b> → <b>Algemeen</b>. <a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Privacy</a></p></details>
 </div></section></main>
 <footer><div class="wrap bar"><b>Lag</b><nav><a href="https://github.com/shkbb/Lag/releases">Versies</a><a href="https://github.com/shkbb/Lag/issues">Probleem melden</a><a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/shkbb/Lag/blob/main/LICENSE">GPL v3</a></nav></div></footer>
 </html>

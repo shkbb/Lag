@@ -27,11 +27,11 @@
 <meta property="og:title" content="Lag — Spillklipp for Windows">
 <meta property="og:description" content="Lagre de siste 30 sekundene eller opptil 15 minutter av spillet med Alt + F10. Klipp og eksporter på egen PC. Gratis og med åpen kildekode.">
 <link rel="icon" href="media/lag.png">
-<link rel="stylesheet" href="style.css?v=17">
-<script defer src="app.js?v=17"></script>
+<link rel="stylesheet" href="style.css?v=18">
+<script defer src="app.js?v=18"></script>
 <header><div class="wrap bar">
 <a class="brand" href="no.html"><img src="media/lag.png" alt="" width="36" height="36">Lag</a>
-<nav><a href="#record">Opptak</a><a href="#faq">Vanlige spørsmål</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
+<nav><a href="#record">Opptak</a><a href="#linux">Linux</a><a href="#faq">Vanlige spørsmål</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
 <details class="languages">
 <summary aria-label="Språk · Norsk">
 <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
@@ -71,7 +71,7 @@
 <button data-index="5" data-lead="Lagre de siste" data-time="15 minuttene." aria-pressed="false" aria-label="15 minuttene">15 min</button>
 </div>
 <a class="download" href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Setup.exe"><span aria-hidden="true">↓</span>Last ned for Windows</a>
-<div class="sub">Gratis · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">Portabel ZIP</a></div>
+<div class="sub">Gratis · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">Portabel ZIP</a><a href="#linux">Linux (beta)</a></div>
 </div>
 <div class="viewer">
 <a href="media/dark.webp" id="zoom"><img id="library" width="1050" height="710" fetchpriority="high" src="media/dark.webp" alt="Seks spillbilder i Lag-biblioteket. Åpne i full størrelse."></a>
@@ -80,27 +80,48 @@
 </div></div></section>
 <div class="pad" id="record">
 <section class="wrap feature">
-<div><h2>Ta vare på runden.</h2>
-<p>Lag holder de siste minuttene av spillet i minnet. Nye bilder erstatter gamle. Bare klippene du lagrer, blir til filer i biblioteket.</p>
-<p>Ta opp et vindu eller hele skjermen. Sett opptaket på pause når du tar en pause, så slipper du å få den med i klippet.</p></div>
+<div><h2>Opptak i bakgrunnen</h2>
+<p>Lag har de siste minuttene av spillet i minnet. Når du lagrer en reprise, skrives de til en videofil i biblioteket. Resten forsvinner.</p>
+<p>Du kan ta opp et spillvindu eller en hel skjerm. Tid på pause kommer ikke med i klippet.</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/presets.webp">
 <img src="media/presets.gif" width="840" height="620" loading="lazy" alt="Videoprofiler og klipplengde">
 </picture></figure></section>
 <section class="wrap feature reverse">
-<div><h2>Eget spor for mikrofonen.</h2>
-<p>Ta opp spilllyd og mikrofon på hvert sitt spor. Da kan du fjerne en privat samtale under redigeringen og beholde spilllyden.</p>
-<p>Velg hvilke apper du vil ta opp lyd fra, hold inne en tast for å snakke eller demp bakgrunnsstøy med RNNoise.</p></div>
+<div><h2>Mikrofonen på et eget spor</h2>
+<p>Spillyden og mikrofonen kan lagres på hvert sitt spor. Da kan du fjerne stemmen din senere og beholde spillyden.</p>
+<p>Du velger selv hvilke apper som tas opp. Trykk for å snakke og støydemping med RNNoise er innebygd.</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/audio.webp">
 <img src="media/audio.gif" width="840" height="620" loading="lazy" alt="Lydkilder og separate spor">
 </picture></figure></section>
+<section class="wrap feature">
+<div><h2>Flere skjermer i én video</h2>
+<p>Lag kan ta opp alle skjermene dine samtidig. Velg et ferdig oppsett, eller dra skjermene dit du vil og endre størrelsen selv.</p>
+<p>Hvis HDR er på i Windows, blir opptaket også i HDR. Du kan slå det av i innstillingene.</p></div>
+<figure><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="media/screens.webp">
+<img src="media/screens.gif" width="840" height="620" loading="lazy" alt="Oppsett for tre skjermer i Lag">
+</picture></figure></section>
+<section class="wrap feature reverse">
+<div><h2>Overlegg</h2>
+<p>Start opptaket, lagre en reprise, ta et skjermbilde eller bytt mikrofon uten å forlate spillet.</p>
+<p>Overlegget er slått av som standard. Slå det på i <b>Innstillinger</b> → <b>Overlegg</b>, og åpne det med <span class="hotkey"><kbd>Alt</kbd> + <kbd>F6</kbd></span>.</p></div>
+<figure><img class="strip" src="media/overlay.webp" width="676" height="73" loading="lazy" alt="Overlegg med knapper for opptak, reprise, skjermbilde og mikrofon"></figure></section>
 </div>
-<section class="wrap qa" id="faq"><h2>Før du spiller</h2><div>
+<section class="wrap feature" id="linux">
+<div><h2>Linux og terminalen <small>beta</small></h2>
+<p>Lag for Linux har det samme biblioteket, den samme spilleren, redigeringen og de samme innstillingene. Det finnes pakker for Debian, Ubuntu, Fedora og Arch, og en Flatpak.</p>
+<p>Lag CLI er Lag i terminalen, for Windows og Linux.</p>
+<p>Begge er betaversjoner. De er testet på få datamaskiner, så hvis noe ikke virker, si gjerne fra til oss på GitHub.</p>
+<a class="download" href="https://github.com/shkbb/Lag/releases/latest">Pakker på GitHub</a></div>
+<figure><img src="media/cli.webp" width="1153" height="736" loading="lazy" alt="Klippbibliotek i Lag CLI"></figure></section>
+<section class="wrap qa" id="faq"><h2>Spørsmål</h2><div>
 <details><summary>Hva slags PC trenger jeg?</summary><p>Windows 10 versjon 1903 eller nyere, eller Windows 11, på x64. Lag ser etter NVIDIA NVENC, AMD AMF og Intel Quick Sync. Du kan også kode H.264 med prosessoren.</p></details>
 <details><summary>Hvor lagres klippene?</summary><p>Velg en lokal mappe i innstillingene. Du trenger ingen konto. Hvis du kobler til Google Drive, kan du også laste opp klippene dit.</p></details>
 <details><summary>Hvordan deler jeg et klipp?</summary><p>Åpne klippet i redigeringsverktøyet, klipp bort ventetiden og eksporter en video eller GIF. Du kan beskjære til 9:16, legge til tekst og sette sammen flere klipp.</p></details>
 <details><summary>Installasjonsprogram eller ZIP?</summary><p>Den installerte versjonen oppdateres automatisk. For den portable versjonen pakker du ut hele ZIP-filen før du åpner Lag.exe. Last ned en ny ZIP-fil for å oppdatere.</p></details>
+<details><summary>Hva sender Lag over internett?</summary><p>Når Lag starter, spør det GitHub om oppdateringer. Det sender også anonym telemetri: første gangs bruk og 10, 100, 1000 og 10 000 lagrede repriser, én gang hver. Den inneholder ingen navn, spill eller klipp. Du kan slå den av i <b>Innstillinger</b> → <b>Generelt</b>. <a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Personvern</a></p></details>
 </div></section></main>
 <footer><div class="wrap bar"><b>Lag</b><nav><a href="https://github.com/shkbb/Lag/releases">Utgivelser</a><a href="https://github.com/shkbb/Lag/issues">Meld fra om feil</a><a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Personvern</a><a href="https://github.com/shkbb/Lag/blob/main/LICENSE">GPL v3</a></nav></div></footer>
 </html>

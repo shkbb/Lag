@@ -27,11 +27,11 @@
 <meta property="og:title" content="Lag — Instant replay for Windows">
 <meta property="og:description" content="Save the last 30 seconds to 15 minutes of gameplay with Alt + F10. Trim and export clips on your PC. Free and open source.">
 <link rel="icon" href="media/lag.png">
-<link rel="stylesheet" href="style.css?v=17">
-<script defer src="app.js?v=17"></script>
+<link rel="stylesheet" href="style.css?v=18">
+<script defer src="app.js?v=18"></script>
 <header><div class="wrap bar">
 <a class="brand" href="en.html"><img src="media/lag.png" alt="" width="36" height="36">Lag</a>
-<nav><a href="#record">Recording</a><a href="#faq">FAQ</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
+<nav><a href="#record">Recording</a><a href="#linux">Linux</a><a href="#faq">FAQ</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
 <details class="languages">
 <summary aria-label="Language · English">
 <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
@@ -71,7 +71,7 @@
 <button data-index="5" data-lead="Save the last" data-time="15 minutes." aria-pressed="false" aria-label="15 minutes">15m</button>
 </div>
 <a class="download" href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Setup.exe"><span aria-hidden="true">↓</span>Download for Windows</a>
-<div class="sub">Free · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">Portable ZIP</a></div>
+<div class="sub">Free · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">Portable ZIP</a><a href="#linux">Linux (beta)</a></div>
 </div>
 <div class="viewer">
 <a href="media/dark.webp" id="zoom"><img id="library" width="1050" height="710" fetchpriority="high" src="media/dark.webp" alt="Lag library with six game captures. Open full size."></a>
@@ -80,27 +80,48 @@
 </div></div></section>
 <div class="pad" id="record">
 <section class="wrap feature">
-<div><h2>Keep the round. Skip the rest.</h2>
-<p>Lag keeps a rolling recording in memory. Older frames drop out as you play. Only the moments you save become files in your library.</p>
-<p>Choose a window or an entire screen. Pause during a break and Lag leaves that gap out of the clip.</p></div>
+<div><h2>Recording in the background</h2>
+<p>Lag keeps the last minutes of your game in memory. When you save a replay, they are written to a video file in your library. Everything else is dropped.</p>
+<p>You can record a game window or a whole display. Time on pause is left out of the clip.</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/presets.webp">
 <img src="media/presets.gif" width="840" height="620" loading="lazy" alt="Video presets and replay length in Lag">
 </picture></figure></section>
 <section class="wrap feature reverse">
-<div><h2>Your mic gets its own track.</h2>
-<p>Record game audio and your microphone separately. If a conversation gets personal, you can leave your voice out of the edit and keep the game sound.</p>
-<p>Choose which apps to capture, turn on push-to-talk or use RNNoise to reduce background noise.</p></div>
+<div><h2>Microphone on its own track</h2>
+<p>Game sound and your microphone can be saved to separate tracks. You can then remove your voice and keep the sound of the game.</p>
+<p>You also choose which apps are recorded. Push-to-talk and RNNoise noise suppression are built in.</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/audio.webp">
 <img src="media/audio.gif" width="840" height="620" loading="lazy" alt="Audio sources and separate tracks in Lag">
 </picture></figure></section>
+<section class="wrap feature">
+<div><h2>Several screens in one video</h2>
+<p>Lag can record all your screens at once. Choose a ready layout, or drag the screens and resize them yourself.</p>
+<p>If HDR is on in Windows, the recording is in HDR too. You can turn this off in the settings.</p></div>
+<figure><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="media/screens.webp">
+<img src="media/screens.gif" width="840" height="620" loading="lazy" alt="Layouts for three screens in Lag">
+</picture></figure></section>
+<section class="wrap feature reverse">
+<div><h2>Overlay</h2>
+<p>Start recording, save a replay, take a screenshot or change the microphone without leaving the game.</p>
+<p>The overlay is off by default. Turn it on in <b>Settings</b> → <b>Overlay</b>, then open it with <span class="hotkey"><kbd>Alt</kbd> + <kbd>F6</kbd></span>.</p></div>
+<figure><img class="strip" src="media/overlay.webp" width="676" height="73" loading="lazy" alt="Overlay with buttons for recording, replays, screenshots and the microphone"></figure></section>
 </div>
-<section class="wrap qa" id="faq"><h2>Before you play</h2><div>
+<section class="wrap feature" id="linux">
+<div><h2>Linux and the terminal <small>beta</small></h2>
+<p>Lag for Linux has the same library, player, editor and settings. There are packages for Debian, Ubuntu, Fedora and Arch, and a Flatpak.</p>
+<p>Lag CLI is Lag in the terminal, for Windows and Linux.</p>
+<p>Both are beta versions. They have been tested on a small number of computers, so if something doesn’t work, please tell us on GitHub.</p>
+<a class="download" href="https://github.com/shkbb/Lag/releases/latest">Packages on GitHub</a></div>
+<figure><img src="media/cli.webp" width="1153" height="736" loading="lazy" alt="Library of clips in Lag CLI"></figure></section>
+<section class="wrap qa" id="faq"><h2>Questions</h2><div>
 <details><summary>What hardware do I need?</summary><p>Windows 10 version 1903 or later, or Windows 11, on x64. Lag checks for NVIDIA NVENC, AMD AMF and Intel Quick Sync. It can also encode H.264 on the CPU.</p></details>
 <details><summary>Where are my clips stored?</summary><p>You pick a local folder in Settings. No account is required. If you connect Google Drive, you can also upload clips to your own storage.</p></details>
-<details><summary>How can I share a highlight?</summary><p>Open the clip in the editor, cut out the wait and export a video or GIF. You can crop to 9:16, add text and join several clips in a montage.</p></details>
+<details><summary>How can I share a highlight?</summary><p>Open the clip in the editor, cut out what you don’t need and export a video or GIF. You can crop to 9:16, add text and join several clips in a montage.</p></details>
 <details><summary>Installer or portable ZIP?</summary><p>The installer sets up automatic updates. For a portable copy, extract the whole ZIP before opening Lag.exe. Download a new ZIP to update it.</p></details>
+<details><summary>What does Lag send over the internet?</summary><p>When it starts, it asks GitHub about updates. It also sends anonymous telemetry: the first use, and 10, 100, 1000 and 10,000 saved replays, once each. There are no names, games or clips in it. You can turn it off in <b>Settings</b> → <b>General</b>. <a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Privacy</a></p></details>
 </div></section></main>
 <footer><div class="wrap bar"><b>Lag</b><nav><a href="https://github.com/shkbb/Lag/releases">Releases</a><a href="https://github.com/shkbb/Lag/issues">Issues</a><a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Privacy</a><a href="https://github.com/shkbb/Lag/blob/main/LICENSE">GPL v3</a></nav></div></footer>
 </html>

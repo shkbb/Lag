@@ -27,11 +27,11 @@
 <meta property="og:title" content="Lag — Spielclips für Windows">
 <meta property="og:description" content="Mit Alt + F10 speicherst du die letzten 30 Sekunden bis 15 Minuten deines Spiels. Schneide und exportiere Clips direkt auf deinem PC. Kostenlos und quelloffen.">
 <link rel="icon" href="media/lag.png">
-<link rel="stylesheet" href="style.css?v=17">
-<script defer src="app.js?v=17"></script>
+<link rel="stylesheet" href="style.css?v=18">
+<script defer src="app.js?v=18"></script>
 <header><div class="wrap bar">
 <a class="brand" href="de.html"><img src="media/lag.png" alt="" width="36" height="36">Lag</a>
-<nav><a href="#record">Aufnahme</a><a href="#faq">FAQ</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
+<nav><a href="#record">Aufnahme</a><a href="#linux">Linux</a><a href="#faq">FAQ</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
 <details class="languages">
 <summary aria-label="Sprache · Deutsch">
 <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
@@ -60,7 +60,7 @@
 <div class="intro">
 <div class="eyebrow">Spielclips für Windows</div>
 <h1 aria-live="polite"><span>Sichere die letzten</span><br><em id="time">2 Minuten.</em></h1>
-<p>Starte die Aufnahme vor dem Spiel. Ist gerade etwas passiert, das du behalten willst? Drücke <span class="hotkey"><kbd>Alt</kbd> + <kbd>F10</kbd></span>.</p>
+<p>Starte die Aufnahme, bevor du spielst. Wenn du einen Moment behalten willst, drücke <span class="hotkey"><kbd>Alt</kbd> + <kbd>F10</kbd></span>.</p>
 <div class="timeline" role="group" aria-label="Cliplänge">
 <div class="ruler"></div>
 <button data-index="0" data-lead="Sichere die letzten" data-time="30 Sekunden." aria-pressed="false" aria-label="30 Sekunden">30 s</button>
@@ -71,7 +71,7 @@
 <button data-index="5" data-lead="Sichere die letzten" data-time="15 Minuten." aria-pressed="false" aria-label="15 Minuten">15 min</button>
 </div>
 <a class="download" href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Setup.exe"><span aria-hidden="true">↓</span>Für Windows herunterladen</a>
-<div class="sub">Kostenlos · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">Portable ZIP-Datei</a></div>
+<div class="sub">Kostenlos · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">Portable ZIP-Datei</a><a href="#linux">Linux (Beta)</a></div>
 </div>
 <div class="viewer">
 <a href="media/dark.webp" id="zoom"><img id="library" width="1050" height="710" fetchpriority="high" src="media/dark.webp" alt="Sechs Spielclips in der Lag-Bibliothek. In voller Größe öffnen."></a>
@@ -80,27 +80,48 @@
 </div></div></section>
 <div class="pad" id="record">
 <section class="wrap feature">
-<div><h2>Nur die Runde, die zählt.</h2>
-<p>Lag hält die letzten Spielminuten im Arbeitsspeicher. Neue Bilder ersetzen ältere. Erst wenn du einen Clip speicherst, landet er als Datei in deiner Bibliothek.</p>
-<p>Nimm ein Fenster oder den ganzen Bildschirm auf. Pausiere die Aufnahme in der Pause, damit sie im Clip nicht auftaucht.</p></div>
+<div><h2>Aufnahme im Hintergrund</h2>
+<p>Lag hält die letzten Minuten deines Spiels im Arbeitsspeicher. Wenn du ein Replay speicherst, landen sie als Videodatei in deiner Bibliothek. Der Rest wird verworfen.</p>
+<p>Du kannst ein Spielfenster oder einen ganzen Bildschirm aufnehmen. Pausen kommen im Clip nicht vor.</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/presets.webp">
 <img src="media/presets.gif" width="840" height="620" loading="lazy" alt="Videoprofile und Cliplänge in Lag">
 </picture></figure></section>
 <section class="wrap feature reverse">
-<div><h2>Eine eigene Spur fürs Mikrofon.</h2>
-<p>Nimm Spielton und Mikrofon getrennt auf. So kannst du ein privates Gespräch herausschneiden und den Spielton behalten.</p>
-<p>Wähle die Apps für die Tonaufnahme, aktiviere Push-to-Talk oder reduziere Hintergrundgeräusche mit RNNoise.</p></div>
+<div><h2>Mikrofon auf eigener Spur</h2>
+<p>Spielton und Mikrofon lassen sich auf getrennten Spuren speichern. So kannst du deine Stimme später entfernen und den Spielton behalten.</p>
+<p>Du bestimmst auch, welche Programme aufgenommen werden. Push-to-Talk und die Rauschunterdrückung RNNoise sind eingebaut.</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/audio.webp">
 <img src="media/audio.gif" width="840" height="620" loading="lazy" alt="Audioquellen und getrennte Tonspuren">
 </picture></figure></section>
+<section class="wrap feature">
+<div><h2>Mehrere Bildschirme in einem Video</h2>
+<p>Lag kann alle Bildschirme gleichzeitig aufnehmen. Wähle eine fertige Anordnung oder verschiebe die Bildschirme und ändere ihre Größe selbst.</p>
+<p>Ist HDR in Windows eingeschaltet, nimmt Lag auch in HDR auf. Das kannst du in den Einstellungen ausschalten.</p></div>
+<figure><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="media/screens.webp">
+<img src="media/screens.gif" width="840" height="620" loading="lazy" alt="Anordnungen für drei Bildschirme in Lag">
+</picture></figure></section>
+<section class="wrap feature reverse">
+<div><h2>Overlay</h2>
+<p>Aufnahme starten, Replay speichern, Screenshot machen oder das Mikrofon wechseln, ohne das Spiel zu verlassen.</p>
+<p>Das Overlay ist standardmäßig ausgeschaltet. Schalte es unter <b>Einstellungen</b> → <b>Overlay</b> ein und öffne es mit <span class="hotkey"><kbd>Alt</kbd> + <kbd>F6</kbd></span>.</p></div>
+<figure><img class="strip" src="media/overlay.webp" width="676" height="73" loading="lazy" alt="Overlay mit Tasten für Aufnahme, Replay, Screenshot und Mikrofon"></figure></section>
 </div>
-<section class="wrap qa" id="faq"><h2>Vor dem Spiel</h2><div>
+<section class="wrap feature" id="linux">
+<div><h2>Linux und Terminal <small>Beta</small></h2>
+<p>Lag für Linux hat dieselbe Bibliothek, denselben Player und Editor und dieselben Einstellungen. Es gibt Pakete für Debian, Ubuntu, Fedora und Arch sowie ein Flatpak.</p>
+<p>Lag CLI ist Lag im Terminal, für Windows und Linux.</p>
+<p>Beide sind Beta-Versionen. Sie wurden auf wenigen Computern getestet. Wenn etwas nicht funktioniert, schreib uns bitte auf GitHub.</p>
+<a class="download" href="https://github.com/shkbb/Lag/releases/latest">Pakete auf GitHub</a></div>
+<figure><img src="media/cli.webp" width="1153" height="736" loading="lazy" alt="Clip-Bibliothek in Lag CLI"></figure></section>
+<section class="wrap qa" id="faq"><h2>Fragen</h2><div>
 <details><summary>Was brauche ich dafür?</summary><p>Windows 10 ab Version 1903 oder Windows 11 auf x64. Lag sucht nach NVIDIA NVENC, AMD AMF und Intel Quick Sync. Auch H.264 über die CPU ist möglich.</p></details>
 <details><summary>Wo landen meine Clips?</summary><p>Den lokalen Ordner wählst du in den Einstellungen. Du brauchst kein Konto. Wenn du Google Drive verbindest, kannst du Clips auch in deinen eigenen Cloudspeicher hochladen.</p></details>
 <details><summary>Wie teile ich einen Clip?</summary><p>Öffne den Clip im Editor, kürze ihn und exportiere ihn als Video oder GIF. Du kannst ihn auf 9:16 zuschneiden, Text einfügen oder mehrere Clips verbinden.</p></details>
 <details><summary>Installer oder ZIP-Datei?</summary><p>Mit dem Installer bekommst du automatische Updates. Für die portable Version entpackst du die ganze ZIP-Datei und öffnest Lag.exe. Für ein Update lädst du die neue ZIP-Datei herunter.</p></details>
+<details><summary>Was sendet Lag über das Internet?</summary><p>Beim Start fragt Lag bei GitHub nach Updates. Außerdem sendet es anonyme Telemetrie: die erste Nutzung sowie 10, 100, 1000 und 10.000 gespeicherte Replays, jeweils einmal. Namen, Spiele und Clips sind nicht dabei. Ausschalten kannst du sie unter <b>Einstellungen</b> → <b>Allgemein</b>. <a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Datenschutz</a></p></details>
 </div></section></main>
 <footer><div class="wrap bar"><b>Lag</b><nav><a href="https://github.com/shkbb/Lag/releases">Versionen</a><a href="https://github.com/shkbb/Lag/issues">Fehler melden</a><a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Datenschutz</a><a href="https://github.com/shkbb/Lag/blob/main/LICENSE">GPL v3</a></nav></div></footer>
 </html>

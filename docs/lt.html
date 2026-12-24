@@ -27,11 +27,11 @@
 <meta property="og:title" content="Lag — Žaidimų įrašymas „Windows“ sistemoje">
 <meta property="og:description" content="Paspaudęs Alt + F10 išsaugosi nuo 30 sekundžių iki 15 minučių žaidimo. Karpyk ir eksportuok įrašus savo kompiuteryje. Nemokama atvirojo kodo programa.">
 <link rel="icon" href="media/lag.png">
-<link rel="stylesheet" href="style.css?v=17">
-<script defer src="app.js?v=17"></script>
+<link rel="stylesheet" href="style.css?v=18">
+<script defer src="app.js?v=18"></script>
 <header><div class="wrap bar">
 <a class="brand" href="lt.html"><img src="media/lag.png" alt="" width="36" height="36">Lag</a>
-<nav><a href="#record">Įrašymas</a><a href="#faq">DUK</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
+<nav><a href="#record">Įrašymas</a><a href="#linux">Linux</a><a href="#faq">DUK</a><a href="https://github.com/shkbb/Lag">GitHub ↗</a>
 <details class="languages">
 <summary aria-label="Kalba · Lietuvių">
 <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.5" ry="10"/><path d="M2 12h20"/></svg>
@@ -71,7 +71,7 @@
 <button data-index="5" data-lead="Išsaugok paskutines" data-time="15 minučių." aria-pressed="false" aria-label="15 minučių">15 min</button>
 </div>
 <a class="download" href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Setup.exe"><span aria-hidden="true">↓</span>Atsisiųsti „Windows“ versiją</a>
-<div class="sub">Nemokamai · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">Nešiojamoji versija ZIP</a></div>
+<div class="sub">Nemokamai · Windows 10 / 11 x64<a href="https://github.com/shkbb/Lag/releases/latest/download/Lag-win-Portable.zip">Nešiojamoji versija ZIP</a><a href="#linux">Linux (beta)</a></div>
 </div>
 <div class="viewer">
 <a href="media/dark.webp" id="zoom"><img id="library" width="1050" height="710" fetchpriority="high" src="media/dark.webp" alt="Šeši žaidimų kadrai „Lag“ bibliotekoje. Atverti visu dydžiu."></a>
@@ -80,27 +80,48 @@
 </div></div></section>
 <div class="pad" id="record">
 <section class="wrap feature">
-<div><h2>Išsaugok tik svarbų raundą.</h2>
-<p>„Lag“ laiko paskutines žaidimo minutes operatyviojoje atmintyje. Nauji kadrai pakeičia senus. Bibliotekoje atsiranda tik tavo išsaugoti failai.</p>
-<p>Įrašyk langą arba visą ekraną. Per pertrauką pristabdyk įrašymą ir šis laikas nepateks į įrašą.</p></div>
+<div><h2>Įrašymas fone</h2>
+<p>„Lag“ laiko atmintyje paskutines žaidimo minutes. Kai išsaugai pakartojimą, jos įrašomos į vaizdo failą ir atsiranda bibliotekoje. Visa kita išmetama.</p>
+<p>Gali įrašyti žaidimo langą arba visą ekraną. Pauzės laikas į įrašą nepatenka.</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/presets.webp">
 <img src="media/presets.gif" width="840" height="620" loading="lazy" alt="Vaizdo profiliai ir įrašo trukmė">
 </picture></figure></section>
 <section class="wrap feature reverse">
-<div><h2>Atskiras mikrofono takelis.</h2>
-<p>Įrašyk žaidimo ir mikrofono garsą atskirai. Montuodamas galėsi pašalinti privatų pokalbį ir palikti žaidimo garsą.</p>
-<p>Pasirink, kurių programų garsą įrašyti, įjunk mikrofoną klavišu arba sumažink foninį triukšmą su RNNoise.</p></div>
+<div><h2>Mikrofonas atskirame takelyje</h2>
+<p>Žaidimo garsą ir mikrofoną galima išsaugoti atskiruose takeliuose. Tada nesunku pašalinti savo balsą ir palikti žaidimo garsą.</p>
+<p>Pats pasirenki, kurias programas įrašyti. Yra „Push-to-talk“ režimas ir RNNoise triukšmo slopinimas.</p></div>
 <figure><picture>
 <source media="(prefers-reduced-motion: reduce)" srcset="media/audio.webp">
 <img src="media/audio.gif" width="840" height="620" loading="lazy" alt="Garso šaltiniai ir atskiri takeliai">
 </picture></figure></section>
+<section class="wrap feature">
+<div><h2>Keli ekranai viename vaizdo įraše</h2>
+<p>„Lag“ gali įrašyti visus ekranus vienu metu. Pasirink paruoštą išdėstymą arba pats perkelk ekranus ir pakeisk jų dydį.</p>
+<p>Jei „Windows“ įjungtas HDR, įrašas irgi bus HDR. Tai galima išjungti nustatymuose.</p></div>
+<figure><picture>
+<source media="(prefers-reduced-motion: reduce)" srcset="media/screens.webp">
+<img src="media/screens.gif" width="840" height="620" loading="lazy" alt="Trijų ekranų išdėstymai programoje „Lag“">
+</picture></figure></section>
+<section class="wrap feature reverse">
+<div><h2>Perdanga</h2>
+<p>Pradėk įrašymą, išsaugok pakartojimą, padaryk ekrano kopiją arba pakeisk mikrofoną neišeidamas iš žaidimo.</p>
+<p>Pagal numatytuosius nustatymus perdanga išjungta. Įjunk ją skiltyje <b>Nustatymai</b> → <b>Perdanga</b> ir atverk klavišais <span class="hotkey"><kbd>Alt</kbd> + <kbd>F6</kbd></span>.</p></div>
+<figure><img class="strip" src="media/overlay.webp" width="676" height="73" loading="lazy" alt="Perdanga su įrašymo, pakartojimo, ekrano kopijos ir mikrofono mygtukais"></figure></section>
 </div>
-<section class="wrap qa" id="faq"><h2>Prieš žaidimą</h2><div>
+<section class="wrap feature" id="linux">
+<div><h2>„Linux“ ir terminalas <small>beta</small></h2>
+<p>„Linux“ versijoje yra ta pati biblioteka, leistuvas, rengyklė ir nustatymai. Yra paketai „Debian“, „Ubuntu“, „Fedora“ ir „Arch“ sistemoms bei „Flatpak“.</p>
+<p>„Lag CLI“ yra „Lag“ terminale, skirta „Windows“ ir „Linux“.</p>
+<p>Abi versijos kol kas yra beta. Jos išbandytos nedaugelyje kompiuterių, todėl jei kas neveikia, parašyk mums „GitHub“.</p>
+<a class="download" href="https://github.com/shkbb/Lag/releases/latest">Paketai „GitHub“</a></div>
+<figure><img src="media/cli.webp" width="1153" height="736" loading="lazy" alt="Įrašų biblioteka programoje „Lag CLI“"></figure></section>
+<section class="wrap qa" id="faq"><h2>Klausimai</h2><div>
 <details><summary>Kokio kompiuterio reikia?</summary><p>Reikia „Windows 10“ (1903 arba naujesnės versijos) arba „Windows 11“ ir x64 procesoriaus. „Lag“ aptinka NVIDIA NVENC, AMD AMF bei Intel Quick Sync. H.264 galima koduoti ir procesoriumi.</p></details>
 <details><summary>Kur saugomi įrašai?</summary><p>Vietinį aplanką pasirink nustatymuose. Paskyros nereikia. Prijungęs „Google Drive“ galėsi įkelti įrašus į savo saugyklą.</p></details>
 <details><summary>Kaip pasidalyti įrašu?</summary><p>Atverk įrašą rengyklėje, iškirpk nereikalingas dalis ir eksportuok vaizdo įrašą arba GIF. Gali apkirpti kadrą iki 9:16, pridėti tekstą ar sujungti kelis įrašus.</p></details>
 <details><summary>Diegimo programa ar ZIP?</summary><p>Įdiegta programa atsinaujina automatiškai. Jei pasirinkai nešiojamąją versiją, prieš paleisdamas Lag.exe išskleisk visą ZIP archyvą. Norėdamas atnaujinti, atsisiųsk naują archyvą.</p></details>
+<details><summary>Ką „Lag“ siunčia internetu?</summary><p>Paleista programa pasiteirauja „GitHub“, ar yra naujinių. Ji taip pat siunčia anoniminę telemetriją: pirmąjį naudojimą ir 10, 100, 1000 bei 10 000 išsaugotų pakartojimų, po vieną kartą. Vardų, žaidimų ir įrašų joje nėra. Išjungti galima skiltyje <b>Nustatymai</b> → <b>Bendra</b>. <a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Privatumas</a></p></details>
 </div></section></main>
 <footer><div class="wrap bar"><b>Lag</b><nav><a href="https://github.com/shkbb/Lag/releases">Versijos</a><a href="https://github.com/shkbb/Lag/issues">Pranešti apie klaidą</a><a href="https://github.com/shkbb/Lag/blob/main/PRIVACY.md">Privatumas</a><a href="https://github.com/shkbb/Lag/blob/main/LICENSE">GPL v3</a></nav></div></footer>
 </html>
