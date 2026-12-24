@@ -122,7 +122,7 @@ for block in blocks:
 <div class="viewer">
 <a href="media/dark.webp" id="zoom"><img id="library" width="1050" height="710" fetchpriority="high" src="media/dark.webp" alt="{library}"></a>
 <div class="switch" role="group" aria-label="{themes}">
-<button aria-pressed="true" data-theme="dark">{dark}</button><button aria-pressed="false" data-theme="light">{light}</button><button aria-pressed="false" data-theme="neon">GTA VI</button>
+<button aria-pressed="true" data-theme="dark">{dark}</button><button aria-pressed="false" data-theme="light">{light}</button>
 </div></div></section>
 <div class="pad" id="record">
 {feature(lines[3],'presets')}

@@ -21,12 +21,12 @@ use windows::{
 };
 
 /// Shortcut icon index per theme: 0 = the exe's first icon (dark); a negative index is a resource ID
-/// (build.rs: 2 = light, 3 = GTA VI).
+/// (build.rs: 2 = light, 4 = winter).
 fn icon_index(style: IconStyle) -> i32 {
     match style {
         IconStyle::Dark => 0,
         IconStyle::Light => -2,
-        IconStyle::Gta => -3,
+        IconStyle::Winter => -4,
     }
 }
 
@@ -159,8 +159,8 @@ mod tests {
 
     #[test]
     fn every_theme_has_its_own_icon_in_the_exe() {
-        let all = [IconStyle::Dark, IconStyle::Light, IconStyle::Gta].map(icon_index);
-        assert_eq!(all, [0, -2, -3], "must match the resource IDs build.rs embeds");
+        let all = [IconStyle::Dark, IconStyle::Light, IconStyle::Winter].map(icon_index);
+        assert_eq!(all, [0, -2, -4], "must match the resource IDs build.rs embeds");
     }
 
     /// The real shell round trip on a throwaway shortcut in the temp folder (never the user's own ones).
@@ -185,10 +185,10 @@ mod tests {
         let other = make("Other.lnk", Path::new(r"C:\Windows\notepad.exe"));
 
         assert!(!retheme(&ours, &exe, 0).unwrap(), "a fresh shortcut already shows the dark (first) icon");
-        assert!(retheme(&ours, &exe, -3).unwrap(), "GTA rewrites it");
-        assert!(!retheme(&ours, &exe, -3).unwrap(), "and only once");
+        assert!(retheme(&ours, &exe, -4).unwrap(), "winter rewrites it");
+        assert!(!retheme(&ours, &exe, -4).unwrap(), "and only once");
         assert!(retheme(&ours, &exe, 0).unwrap(), "back to dark");
-        assert!(!retheme(&other, &exe, -3).unwrap(), "someone else's shortcut is never touched");
+        assert!(!retheme(&other, &exe, -4).unwrap(), "someone else's shortcut is never touched");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

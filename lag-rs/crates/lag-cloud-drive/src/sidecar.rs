@@ -28,7 +28,7 @@ pub fn tagged(file_props: &FileProps) -> bool {
 
 /// The note's file name for the file at `relative_path` ('/'-separated, case kept).
 pub fn name(relative_path: &str) -> String {
-    let hash = crate::win::sha256(relative_path.as_bytes());
+    let hash = crate::os::sha256(relative_path.as_bytes());
     let hex: String = hash.iter().take(16).map(|b| format!("{b:02x}")).collect();
     format!("{hex}.json")
 }

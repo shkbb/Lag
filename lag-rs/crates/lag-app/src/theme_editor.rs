@@ -379,7 +379,7 @@ struct State {
     redo: Vec<Edit>,
     /// the theme's colours (palette tab)
     tokens: Vec<palette::Token>,
-    /// the colour mode on the canvas, which the palette edits ("dark" | "light" | "neon")
+    /// the colour mode on the canvas, which the palette edits ("dark" | "light" | "winter")
     mode: Rc<RefCell<String>>,
     all_modes: bool,
     token_filter: String,
@@ -949,6 +949,7 @@ fn palette_rows(st: &State) -> Vec<EditorToken> {
 
 fn refresh(ui: &ThemeEditorWindow, st: &State) {
     ui.set_tokens(ModelRc::new(VecModel::from(palette_rows(st))));
+    ui.set_has_winter(lag_core::settings::color_themes().contains(&"winter"));
     ui.set_has_modes(st.tokens.iter().any(|t| t.expr.contains("is-dark") || t.expr.contains("is-neon")));
     ui.set_palette_mode(st.mode.borrow().as_str().into());
     ui.set_all_modes(st.all_modes);
@@ -1254,13 +1255,13 @@ pub fn run(dir: PathBuf) {
     let settings = startup::load_settings();
     lag_core::i18n::set_language(settings.language.as_deref().unwrap_or("en"));
     if let Err(e) = ui_twin::load_builtin() {
-        startup::fatal_message(&format!("Lag could not load its interface:\n\n{e}"));
+        crate::system::fatal_message(&format!("Lag could not load its interface:\n\n{e}"));
         return;
     }
     let theme = match themes::read(&dir).and_then(|t| themes::materialize(&t).map(|_| t)) {
         Ok(t) => t,
         Err(e) => {
-            startup::fatal_message(&format!("Not a Lag theme folder:\n\n{e}"));
+            crate::system::fatal_message(&format!("Not a Lag theme folder:\n\n{e}"));
             return;
         }
     };
@@ -1284,7 +1285,7 @@ pub fn run(dir: PathBuf) {
         redo: Vec::new(),
         tokens: Vec::new(),
         mode: Rc::new(RefCell::new(match settings.theme.as_deref() {
-            Some(m @ ("light" | "neon")) => m.to_owned(),
+            Some(m @ ("light" | "winter")) => m.to_owned(),
             _ => "dark".to_owned(),
         })),
         all_modes: false,
@@ -1628,19 +1629,13 @@ pub fn run(dir: PathBuf) {
         }
         remove_unused_pictures(&st.borrow());
         let _ = themes::pack(&st.borrow().theme);
-        unsafe {
-            use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-            let _ = TerminateProcess(GetCurrentProcess(), 0);
-        }
+        crate::system::end_process();
     }
     script(&ui);
     let _ = slint::run_event_loop_until_quit();
     remove_unused_pictures(&st.borrow());
     let _ = themes::pack(&st.borrow().theme);
-    unsafe {
-        use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-        let _ = TerminateProcess(GetCurrentProcess(), 0);
-    }
+    crate::system::end_process();
 }
 
 enum Command {
@@ -1656,7 +1651,7 @@ fn script_lines() -> Vec<String> {
 }
 
 /// One line of an `--editor-script` (checks without the mouse): `pick X Y`, `set NAME VALUE`, `reset NAME`,
-/// `crumb N`, `page N`, `undo`, `redo`, `filter TEXT`, `do OP`, `drag DX DY`, `tab N`, `mode dark|light|neon`,
+/// `crumb N`, `page N`, `undo`, `redo`, `filter TEXT`, `do OP`, `drag DX DY`, `tab N`, `mode dark|light|winter`,
 /// `allmodes 0|1`, `token NAME VALUE`, `click X Y`, `picker-prop NAME`, `picker-token NAME`, `picker-hsv H S V A`,
 /// `picker-text TEXT`, `picker-ref Global.name`, `picker-close`, `image NAME FILE`, `wait MS`, `shot NAME` (with
 /// `--editor-shots`), `quit`.

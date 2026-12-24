@@ -5,6 +5,7 @@ import { Tr, MainVM, Page } from "../globals.slint";
 import { LibraryVM } from "library.slint";
 import { LagScrollView } from "../components/scrollbar.slint";
 import { ReplayListItem } from "../components/list_items.slint";
+import { PlayerControls } from "../components/player_controls.slint";
 import { LagContextMenuContainer, LagMenuItem } from "../components/menu.slint";
 import { PlayerClip } from "../api/types.slint";
 export { PlayerClip }
@@ -83,6 +84,7 @@ export component PlayerPage inherits Rectangle {
         border-radius: MainVM.is-fullscreen ? 0px : 12px;
         border-width: MainVM.is-fullscreen ? 0px : 1px; border-color: Theme.border-card;
         background: #07090C; clip: true;
+        if PlayerVM.in-scene && PlayerVM.frame-visible: Image { width: parent.width; height: parent.height; source: PlayerVM.frame; image-fit: fill; }
         if PlayerVM.is-image: Image { width: parent.width; height: parent.height; source: PlayerVM.image; image-fit: contain; }
         if !PlayerVM.has-clip: VerticalLayout {
             width: 100%; height: 100%;
@@ -90,6 +92,7 @@ export component PlayerPage inherits Rectangle {
             HorizontalLayout { alignment: center; LagLogoMark { size: 44px; stroke: Theme.empty-icon-brush; } }
             Text { text: Tr.t("Player_Placeholder", Tr.rev); color: Theme.text-faint; font-size: 13px; horizontal-alignment: center; }
         }
+        if PlayerVM.in-scene && PlayerVM.has-clip: PlayerControls { width: 100%; height: 100%; }
     }
     if !MainVM.is-fullscreen: panel := Rectangle {
         x: root.width - self.width - 24px;

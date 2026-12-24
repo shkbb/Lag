@@ -34,6 +34,10 @@ pub struct EngineOptions {
     pub capture_cursor: bool,
     /// Recorded monitor device name (`\\.\DISPLAY1`); None = primary.
     pub monitor_device_id: Option<String>,
+    /// Several screens in one video, laid out like this, whatever the mode: a game is then recorded with its screen.
+    pub screens: Option<lag_core::screens::Choice>,
+    /// A screen in HDR mode is recorded in HDR (else its light is bent into an ordinary clip).
+    pub hdr: bool,
     pub mode: CaptureMode,
     /// Game capture mode. false = "lock game": record the game window even while the user Alt+Tabs away
     /// (the C# behaviour, default). true = "follow screen": while the game is not in front, record the
@@ -92,6 +96,8 @@ impl Default for EngineOptions {
             preset: 4,
             capture_cursor: true,
             monitor_device_id: None,
+            screens: None,
+            hdr: true,
             mode: CaptureMode::AutoGame,
             follow_focus: false,
             adapter_index: -1,
@@ -132,6 +138,26 @@ impl Default for EngineOptions {
     }
 }
 
+/// Whether the desktop lets Lag see the screen. Windows always does.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Access {
+    #[default]
+    Given,
+    /// Its question is open.
+    Asking,
+    /// The user said no, or ended the recording from the desktop's own indicator.
+    Refused,
+    /// The desktop could not give a screen; the engine asks again every now and then.
+    Unavailable,
+}
+/// Why there is no replay file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SaveError {
+    /// Nothing has been recorded so far.
+    Nothing,
+    /// The file could not be written; the log says why.
+    Write,
+}
 /// Snapshot of what the engine is doing (polled by the UI's buffer ticker).
 #[derive(Debug, Clone, Default)]
 pub struct EngineStatus {
@@ -145,6 +171,7 @@ pub struct EngineStatus {
     pub frames_captured: u64,
     pub frames_encoded: u64,
     pub friendly_encoder: String,
+    pub access: Access,
     /// (convert ms, encode ms) per frame, averaged over the session.
     pub avg_stage_ms: (f64, f64),
 }
@@ -167,9 +194,9 @@ pub struct ReplayEngine {
 }
 
 impl ReplayEngine {
-    /// True when WGC, FFmpeg and at least one encoder are usable (`VfrReplayEngine.IsAvailable`).
+    /// True when screen capture, FFmpeg and at least one encoder are usable (`VfrReplayEngine.IsAvailable`).
     pub fn is_available() -> bool {
-        crate::wgc::WgcCapture::is_supported() && !crate::encoder::available().is_empty()
+        crate::engine_impl::is_supported() && !crate::encoder::available().is_empty()
     }
 
     pub fn new(events: EventSink) -> Self {
@@ -187,7 +214,7 @@ impl ReplayEngine {
     }
 
     /// Writes the replay; returns the clip path (`SaveReplay`).
-    pub fn save_replay(&self) -> Option<String> {
+    pub fn save_replay(&self) -> Result<String, SaveError> {
         self.inner.save_replay()
     }
 
@@ -197,6 +224,12 @@ impl ReplayEngine {
 
     pub fn set_mic_muted(&self, muted: bool) {
         self.inner.set_mic_muted(muted)
+    }
+
+    /// Another microphone (None = Windows' default, Some("") = none) and another output device to record, in the
+    /// running session: the replay so far stays.
+    pub fn set_audio_devices(&self, microphone: Option<String>, system: Option<String>) {
+        self.inner.set_audio_devices(microphone, system)
     }
 
     pub fn status(&self) -> EngineStatus {

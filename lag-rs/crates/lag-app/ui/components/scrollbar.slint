@@ -48,6 +48,9 @@ export component LagScrollView {
         width: parent.width;
         height: parent.height;
         interactive: true;
+        // the wheel, the bar and a finger move it. With the mouse a quick drag of something on the page (a screen in the
+        // layout, an overlay box, a slider) took the page along instead, and every press waited 100 ms to find out
+        mouse-drag-pan-enabled: false;
 
         @children
     }

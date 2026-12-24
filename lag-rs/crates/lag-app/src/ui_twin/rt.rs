@@ -167,9 +167,20 @@ pub trait TwinComponent: Sized + 'static {
 
     /// Creates the window from the loaded UI (see `load`).
     fn new() -> Result<Self, slint::PlatformError> {
+        Self::make(ComponentDefinition::create)
+    }
+    /// The same in a window Lag draws itself (shell/surface.rs).
+    #[cfg(target_os = "linux")]
+    fn new_on(window: &slint::Window) -> Result<Self, slint::PlatformError> {
+        Self::make(|def| def.create_with_existing_window(window))
+    }
+    #[doc(hidden)]
+    fn make(
+        create: impl FnOnce(&ComponentDefinition) -> Result<ComponentInstance, slint::PlatformError>,
+    ) -> Result<Self, slint::PlatformError> {
         let def = DEFINITIONS.with(|d| d.borrow().get(Self::NAME).cloned());
         let def = def.ok_or_else(|| slint::PlatformError::Other(format!("UI has no `{}`", Self::NAME)))?;
-        let inst = def.create()?;
+        let inst = create(&def)?;
         // animated pictures of a theme play in every window
         crate::media::attach(&inst);
         Ok(Self::wrap(inst))

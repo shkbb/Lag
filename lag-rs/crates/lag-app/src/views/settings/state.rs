@@ -40,6 +40,13 @@ pub(super) struct State {
     pub(super) theme_new_name: String,
     /// "Delete theme" was pressed once for this theme (a second press within a few seconds moves it to the bin)
     pub(super) theme_delete: Option<(String, std::time::Instant)>,
+    /// "Erase statistics" was pressed once: a second press within a few seconds does it
+    pub(super) stats_erase: Option<Instant>,
+    /// Several screens in one video: the box chosen on the stage, the one under the mouse, and the settings the drag
+    /// goes on from.
+    pub(super) screen_selected: Option<usize>,
+    pub(super) screen_drag: Option<super::screens::Drag>,
+    pub(super) screen_before: Option<SettingsData>,
 }
 
 impl State {
@@ -66,6 +73,10 @@ impl State {
             theme_note_for: String::new(),
             theme_new_name: String::new(),
             theme_delete: None,
+            stats_erase: None,
+            screen_selected: None,
+            screen_drag: None,
+            screen_before: None,
         }
     }
 
@@ -74,9 +85,7 @@ impl State {
             return vec![];
         };
         let s = &self.settings;
-        let mon = h.monitors.get(monitor_index(&h.monitors, s));
-        let hz = mon.map_or(0, |m| m.refresh_rate as i32);
-        let height = mon.map_or(1080, |m| m.height as i32);
+        let (hz, height) = super::screens::recorded(&h.monitors, s).unwrap_or((0, 1080));
         let combo = |id, label, items: Vec<String>, index| {
             choice(id, label, 0, items.into_iter().map(|t| (t, 0)).collect(), index)
         };
@@ -147,29 +156,34 @@ impl State {
                     .collect();
                 let mut gpus = vec![format!("{} ({})", tr("Option_Auto"), h.gpus.first().map_or("", |g| &g.name))];
                 gpus.extend(h.gpus.iter().map(|g| format!("GPU {}: {}", g.index, g.name)));
-                vec![
-                    (
-                        "Settings_Group_Recording".into(),
-                        vec![
+                let mut monitor = combo(
+                    "monitor",
+                    "Settings_Display",
+                    h.monitors.iter().map(|m| m.label()).collect(),
+                    monitor_index(&h.monitors, s),
+                );
+                let several = s.multi_screen && super::screens::is_offered(h);
+                monitor.visible = !several;
+                let mut recording = vec![
                             combo(
                                 "buffer",
                                 "Settings_BufferLength",
                                 buffers,
                                 pos(presets::BUFFER_RUNGS, &s.buffer_seconds),
                             ),
-                            combo(
-                                "monitor",
-                                "Settings_Display",
-                                h.monitors.iter().map(ToString::to_string).collect(),
-                                monitor_index(&h.monitors, s),
-                            ),
-                            choice(
-                                "game-focus",
-                                "Settings_GameFocusMode",
-                                0,
-                                simple_options(&["GameFocus_KeepGame", "GameFocus_Desktop"]),
-                                usize::from(text(&s.game_focus_mode) == "desktop"),
-                            ),
+                            monitor,
+                        ];
+                recording.extend(super::screens::rows(h, s));
+                let mut focus = choice(
+                    "game-focus",
+                    "Settings_GameFocusMode",
+                    0,
+                    simple_options(&["GameFocus_KeepGame", "GameFocus_Desktop"]),
+                    usize::from(text(&s.game_focus_mode) == "desktop"),
+                );
+                focus.visible = !several; // the screens are recorded whole, whatever is in front
+                recording.extend([
+                            focus,
                             rate,
                             choice(
                                 "resolution",
@@ -197,8 +211,9 @@ impl State {
                                     .collect(),
                                 pos(&res, &s.output_resolution_height),
                             ),
-                        ],
-                    ),
+                ]);
+                vec![
+                    ("Settings_Group_Recording".into(), recording),
                     (
                         "Settings_Group_Encoding".into(),
                         vec![
@@ -212,6 +227,7 @@ impl State {
                                     .collect(),
                                 h.codecs.iter().position(|(id, _)| id == text(&s.codec_name)).unwrap_or(0),
                             ),
+                            hdr_row(s),
                             bitrate,
                             combo(
                                 "gpu",
@@ -398,17 +414,29 @@ impl State {
                 stats.with_toggle = true;
                 stats.toggle_id = "stats-shown".into();
                 stats.checked = s.stats_shown;
+                // what others press is nobody's business under Wayland, but X11 programs tell it to each other
+                let wayland = cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some();
+                let keys_note = if wayland { "Overlay_Keys_X11" } else { "" };
                 let mut rows = vec![
                     toggle("overlay", "Overlay_Enable", "Overlay_Enable_Desc", s.overlay_enabled),
                     camera,
                     camera_mode,
-                    toggle("keys-shown", "Overlay_Keys", "", s.keys_shown),
+                    toggle("keys-shown", "Overlay_Keys", keys_note, s.keys_shown),
                     stats,
                 ];
                 for r in rows.iter_mut().skip(1) {
                     r.visible = s.overlay_enabled;
                 }
-                vec![("Settings_Group_Overlay".into(), rows)]
+                // the strip of tiles over the game (owner, 2026-12-22: in this category, off until switched on)
+                let mut strip = vec![
+                    toggle("strip", "Strip_Enable", "Strip_Enable_Desc", s.strip_enabled),
+                    hotkey_row("strip-key", "Strip_Key", &s.strip_key, &s.strip_modifiers),
+                    toggle("strip-dim", "Strip_Dim", "", s.strip_dim),
+                ];
+                for r in strip.iter_mut().skip(1) {
+                    r.visible = s.strip_enabled;
+                }
+                vec![("Settings_Group_Overlay".into(), rows), ("Settings_Hotkey_Strip".into(), strip)]
             }
             3 => {
                 // Library (owner, 2026-11-20): everything about the clips in one place - the folder and its size
@@ -444,8 +472,8 @@ impl State {
                     "theme",
                     "Settings_ColorTheme",
                     1,
-                    simple_options(&["Theme_Light", "Theme_Dark", "Theme_System", "Theme_Neon"]),
-                    pos(&["light", "dark", "system", "neon"], &text(&s.theme)),
+                    simple_options(&["Theme_Light", "Theme_Dark", "Theme_System", "Theme_Winter"][..lag_core::settings::color_themes().len()]),
+                    pos(lag_core::settings::color_themes(), &text(&s.theme)),
                 );
                 theme.description = "Settings_Theme_Desc".into();
                 // the interface theme (docs/spec/themes.md): Lag's own + the installed ones
@@ -534,11 +562,7 @@ impl State {
                     ("pause-key", "Settings_Hotkey_Pause", &s.pause_key, &s.pause_modifiers),
                     ("record-key", "Settings_Hotkey_Record", &s.record_key, &s.record_modifiers),
                 ] {
-                    let mut r = row(id, label, 3);
-                    let display = hotkey_display(key, mods);
-                    r.parts = model(display.split(" + ").map(Into::into).collect());
-                    r.display = display.into();
-                    keys.push(r);
+                    keys.push(hotkey_row(id, label, key, mods));
                 }
                 // the group is already called "About": the row is the app itself
                 let mut about = row("updates", "Lag", 8);
@@ -549,6 +573,23 @@ impl State {
                     self.update_status.clone()
                 }
                 .into();
+                let with_system = if cfg!(windows) { "Settings_StartWithWindows" } else { "Settings_StartWithSystem" };
+                let mut startup = vec![
+                    toggle("startup", with_system, "", s.start_with_windows),
+                    toggle("minimized", "Settings_StartMinimized", "Settings_StartMinimized_Desc", s.start_minimized),
+                    toggle("autostart", "Settings_AutoStart", "", s.auto_start_recording),
+                ];
+                if cfg!(windows) {
+                    startup.push(toggle(
+                        "game-mode",
+                        "Settings_DisableGameMode",
+                        "Settings_DisableGameMode_Desc",
+                        s.disable_game_mode,
+                    ));
+                }
+                // everything that is counted, in full, right at its switch (owner, 2026-12-23)
+                let mut telemetry = toggle("telemetry", "Telemetry_Enable", "", s.telemetry);
+                telemetry.display = "Telemetry_Desc".into();
                 vec![
                     (
                         "".into(),
@@ -562,29 +603,16 @@ impl State {
                         ],
                     ),
                     ("Settings_Group_Hotkey".into(), keys),
-                    (
-                        "Settings_Group_Startup".into(),
-                        vec![
-                            toggle("startup", "Settings_StartWithWindows", "", s.start_with_windows),
-                            toggle(
-                                "minimized",
-                                "Settings_StartMinimized",
-                                "Settings_StartMinimized_Desc",
-                                s.start_minimized,
-                            ),
-                            toggle("autostart", "Settings_AutoStart", "", s.auto_start_recording),
-                            toggle(
-                                "game-mode",
-                                "Settings_DisableGameMode",
-                                "Settings_DisableGameMode_Desc",
-                                s.disable_game_mode,
-                            ),
-                        ],
-                    ),
+                    ("Settings_Group_Startup".into(), startup),
+                    ("Settings_Group_Stats".into(), stats_rows(s, self.erase_asked())),
+                    ("Settings_Group_Telemetry".into(), vec![telemetry]),
                     ("Settings_Group_About".into(), vec![about, row("logs", "Settings_Logs", 9)]),
                 ]
             }
         }
+    }
+    pub(super) fn erase_asked(&self) -> bool {
+        self.stats_erase.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(5))
     }
     pub(super) fn refresh(&self, ui: &AppWindow) {
         let vm = ui.global::<SettingsVM>();
@@ -609,6 +637,7 @@ impl State {
             );
         }
         vm.set_pending(self.pending);
+        self.show_screens(ui);
         vm.set_overlay_enabled(self.settings.overlay_enabled);
         vm.set_overlay_boxes(model(vec![
             OverlayBoxData {
@@ -659,7 +688,7 @@ impl State {
             .into(),
         );
         let ceil = presets::resolve(RecordingIntent::Quality, &h.profile);
-        let mon = h.monitors.get(monitor_index(&h.monitors, &self.settings)).map_or(1080, |m| m.height as i32);
+        let mon = super::screens::recorded(&h.monitors, &self.settings).map_or(1080, |r| r.1);
         let ceil_h = if ceil.target_height == 0 { mon } else { ceil.target_height };
         let lead = tr("Settings_IntensiveSummary");
         vm.set_warning_summary(
@@ -677,7 +706,7 @@ impl State {
         }
         if let Some(h) = &self.hardware {
             let ceil = presets::resolve(RecordingIntent::Quality, &h.profile);
-            let native = h.monitors.get(monitor_index(&h.monitors, &self.settings)).map_or(1080, |m| m.height as i32);
+            let native = super::screens::recorded(&h.monitors, &self.settings).map_or(1080, |r| r.1);
             let height = if self.settings.output_resolution_height == 0 {
                 native
             } else {

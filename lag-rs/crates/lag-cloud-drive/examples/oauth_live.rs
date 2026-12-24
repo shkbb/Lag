@@ -11,8 +11,8 @@ use lag_cloud::sync::{AccountClient, UploadRequest};
 use lag_cloud::{AccountId, ClipId, ProviderKind};
 use lag_cloud_drive::session::OAuthSession;
 use lag_cloud_drive::tokens::TokenStore;
-use lag_cloud_drive::winhttp::WinHttp;
-use lag_cloud_drive::{oauth, win, ClientConfig};
+use lag_cloud_drive::NativeHttp;
+use lag_cloud_drive::{oauth, os, ClientConfig};
 use std::io::Cursor;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -30,7 +30,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         other => return Err(format!("unknown storage {other:?}: dropbox | onedrive").into()),
     };
     let client = client.ok_or("no app key for this storage in lag-rs/cloud-secrets.env at build time")?;
-    let http = Arc::new(WinHttp::new()?);
+    let http = Arc::new(NativeHttp::new()?);
 
     // a second argument = the user id of tokens stored by an earlier run: no browser
     let tokens = match std::env::args().nth(2) {
@@ -40,7 +40,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         None => {
             println!("1. sign-in: the browser opens {}'s page (5 min to finish)...", service.name);
-            oauth::sign_in_for(service, http.as_ref(), &client, &win::open_browser, Duration::from_secs(300), &AtomicBool::new(false))?
+            oauth::sign_in_for(
+                service,
+                http.as_ref(),
+                &client,
+                &os::open_browser,
+                Duration::from_secs(300),
+                &AtomicBool::new(false),
+            )?
         }
     };
     let account = AccountId::new(kind, &tokens.sub);

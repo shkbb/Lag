@@ -8,7 +8,6 @@ use lag_core::{
     presets::{self},
     settings::SettingsData,
 };
-use std::path::{Path, PathBuf};
 
 pub(super) fn refresh_cap(hz: i32) -> i32 {
     if hz < 24 {
@@ -56,15 +55,7 @@ pub(super) fn finite(value: f64, min: f64, max: f64, fallback: f64) -> f64 {
     }
 }
 pub(super) fn default_library() -> String {
-    use windows::Win32::UI::Shell::{FOLDERID_Videos, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
-    unsafe {
-        if let Ok(p) = SHGetKnownFolderPath(&FOLDERID_Videos, KF_FLAG_DEFAULT, None) {
-            let path = p.to_string().unwrap_or_default();
-            windows::Win32::System::Com::CoTaskMemFree(Some(p.0.cast()));
-            return Path::new(&path).join("Lag").to_string_lossy().into();
-        }
-    }
-    PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("Videos/Lag").to_string_lossy().into()
+    crate::system::default_library().to_string_lossy().into_owned()
 }
 /// C# load validation, including legacy minutes and stable-monitor migration. Does not save.
 pub(super) fn normalize(s: &mut SettingsData, h: &Hardware) {
@@ -73,8 +64,9 @@ pub(super) fn normalize(s: &mut SettingsData, h: &Hardware) {
     if let Some(m) = h.monitors.get(monitor_index(&h.monitors, s)) {
         s.monitor_stable_id = Some(m.stable_id.clone());
         s.monitor_device_name = Some(m.device_name.clone());
-        s.frame_rate = if s.frame_rate > 0 { s.frame_rate.clamp(1, refresh_cap(m.refresh_rate as i32)) } else { 30 };
-        if !resolutions(m.height as i32).contains(&s.output_resolution_height) {
+        let (hz, height) = super::screens::recorded(&h.monitors, s).unwrap_or((0, 1080));
+        s.frame_rate = if s.frame_rate > 0 { s.frame_rate.clamp(1, refresh_cap(hz)) } else { 30 };
+        if !resolutions(height).contains(&s.output_resolution_height) {
             s.output_resolution_height = 0;
         }
     }
@@ -93,7 +85,8 @@ pub(super) fn normalize(s: &mut SettingsData, h: &Hardware) {
     if !i18n::LANGUAGES.iter().any(|l| l.code == text(&s.language)) {
         s.language = Some("en".into());
     }
-    if !["dark", "light", "system", "neon"].contains(&text(&s.theme)) {
+    s.retire_themes();
+    if !lag_core::settings::color_themes().contains(&text(&s.theme)) {
         s.theme = Some("dark".into());
     }
     if !presets::STORAGE_RUNGS.contains(&s.max_library_size_gb) {

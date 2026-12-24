@@ -1,24 +1,23 @@
 //! Mirrors ViewModels/MainViewModel.cs and Views/MainWindow.axaml.cs: shell and recording commands.
 use crate::app_ctx::AppCtx;
+use crate::shell::frame;
+#[cfg(target_os = "linux")]
+use crate::shell::nofocus;
+use crate::ComponentHandle;
 use crate::{
     services::{
-        nofocus,
         recorder::{self, Event, RecorderService},
         screenshot, sound, toast, AppCtxPlaybackExt,
     },
     AppWindow, MainVM, Page,
 };
+use lag_capture::engine::SaveError;
 use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
-use crate::ComponentHandle;
 use slint::{Timer, TimerMode};
 use std::{
     cell::{Cell, RefCell},
     rc::{Rc, Weak},
     time::{Duration, Instant},
-};
-use windows::Win32::{
-    Foundation::{LPARAM, WPARAM},
-    UI::{Input::KeyboardAndMouse::ReleaseCapture, WindowsAndMessaging::*},
 };
 
 const TOGGLE_DEBOUNCE: Duration = Duration::from_millis(1200);
@@ -100,6 +99,8 @@ struct Runtime {
     ctx: Weak<AppCtx>,
     recorder: RefCell<Option<RecorderService>>,
     starting: Cell<bool>,
+    /// The microphone switched off from the strip over the game. Not saved: a new Lag starts with it on.
+    mic_off: Cell<bool>,
     debounce: RefCell<Debounce>,
     buffer: RefCell<Buffer>,
     last_target: RefCell<Option<(bool, String)>>,
@@ -151,20 +152,56 @@ impl Runtime {
         let vm = ui.global::<MainVM>();
         self.last_target.borrow_mut().take();
         if vm.get_is_recording() {
-            vm.set_is_recording(false);
-            vm.set_is_paused(false);
-            vm.set_has_capture_target(false);
-            self.status("Status_Stopping");
-            *self.buffer.borrow_mut() = Buffer::default();
-            self.update_buffer();
+            self.stop(&vm);
             notify("Toast_RecordingStopped", String::new(), "stop-circle", "Fg2Brush");
-            self.with_recorder(RecorderService::stop);
         } else {
             self.starting.set(true);
             vm.set_is_starting(true);
             self.status("Status_Starting");
             // Commands are serialized: an in-flight Stop always finishes before the next Start.
-            self.with_recorder(|r| r.start(ctx.settings()));
+            self.with_recorder(|r| r.start(ctx.settings(), self.mic_off.get()));
+        }
+    }
+    fn stop(&self, vm: &MainVM) {
+        vm.set_is_recording(false);
+        vm.set_is_paused(false);
+        vm.set_has_capture_target(false);
+        crate::shell::hud::set_desktop_recorded(false);
+        self.status("Status_Stopping");
+        *self.buffer.borrow_mut() = Buffer::default();
+        self.update_buffer();
+        self.with_recorder(RecorderService::stop);
+    }
+    /// Linux: the desktop asks the user before Lag may see the screen; until then nothing is recorded.
+    fn access(&self, vm: &MainVM, access: lag_capture::engine::Access) {
+        use lag_capture::engine::Access;
+        const ASKING: &str = "Status_AskingScreen";
+        const NO_SCREEN: &str = "Status_NoScreen";
+        if !vm.get_is_recording() {
+            return;
+        }
+        match access {
+            Access::Asking => {
+                self.status(ASKING);
+                self.buffer.borrow_mut().elapsed = 0;
+                self.update_buffer();
+            }
+            Access::Refused => {
+                self.stop(vm);
+                notify("Toast_ScreenRefused", String::new(), "stop-circle", "RecDot");
+            }
+            Access::Unavailable => {
+                if self.status_src.borrow().0 != NO_SCREEN {
+                    self.status(NO_SCREEN);
+                    notify(NO_SCREEN, String::new(), "stop-circle", "RecDot");
+                }
+                self.buffer.borrow_mut().elapsed = 0;
+                self.update_buffer();
+            }
+            Access::Given if [ASKING, NO_SCREEN].contains(&self.status_src.borrow().0.as_str()) => {
+                self.status("Status_Recording");
+            }
+            Access::Given => {}
         }
     }
     fn event(&self, event: Event) {
@@ -217,7 +254,20 @@ impl Runtime {
                     // the cloud's upload rule decides whether it goes up (docs/spec/cloud.md §7)
                     ctx.cloud().clip_saved(&path);
                 }
+                crate::shell::strip::replay_saved();
                 notify("Toast_ReplaySaved", filename(&path), "check-circle", "Accent");
+            }
+            // not saving: a part of the replay was written after all, and ReplaySaved has said so
+            Event::ReplayFailed(_) if !vm.get_is_saving() => {}
+            Event::ReplayFailed(why) => {
+                self.watchdog.stop();
+                vm.set_is_saving(false);
+                let why = tr(match why {
+                    SaveError::Nothing => "Save_Nothing",
+                    SaveError::Write => "Save_NotWritten",
+                });
+                toast::show(formatted("Status_SaveError", &why), String::new(), "content-save", "RecDot");
+                self.status_with("Status_SaveError", Some(why));
             }
         }
     }
@@ -228,14 +278,17 @@ impl Runtime {
         let vm = ui.global::<MainVM>();
         if !vm.get_is_recording() && !self.starting.get() {
             vm.set_has_capture_target(false);
+            crate::shell::hud::set_desktop_recorded(false);
             return;
         }
+        self.access(&vm, status.access);
         // Reconcile engine auto-switch resets. Only change pause UI when it differs.
         if reconcile_pause && vm.get_is_paused() != status.paused {
             vm.set_is_paused(status.paused);
             self.status(if status.paused { "Status_Paused" } else { "Status_Recording" });
         }
         vm.set_has_capture_target(status.target_active);
+        crate::shell::hud::set_desktop_recorded(status.target_active && !status.target_is_game);
         if !status.target_active {
             return;
         }
@@ -244,6 +297,9 @@ impl Runtime {
         } else {
             tr("Library_Desktop")
         };
+        if lag_audio::take_game_audio_warning() && status.target_is_game && vm.get_is_recording() && !status.paused {
+            notify("Toast_GameAudioLost", name.clone(), "controller", "RecDot");
+        }
         vm.set_capture_target_is_game(status.target_is_game);
         vm.set_capture_target_name(name.clone().into());
         if status.target_is_game {
@@ -315,11 +371,19 @@ impl Runtime {
             return;
         };
         let settings = ctx.settings();
+        let hiding = crate::shell::hud::set_screenshot(true);
         std::thread::spawn(move || {
+            if hiding {
+                std::thread::sleep(Duration::from_millis(50)); // the HUD leaves the screen image with the next frames
+            }
             let devices =
                 recorder::Devices { monitors: lag_core::hardware::get_available_monitors(), ..Default::default() };
             let device = recorder::selected_monitor(&settings, &devices).map(|m| m.device_name.clone());
-            if let Some(path) = screenshot::capture(device, recorder::library_path(&settings)) {
+            let shot = screenshot::capture(device, recorder::library_path(&settings));
+            let _ = slint::invoke_from_event_loop(|| {
+                crate::shell::hud::set_screenshot(false);
+            });
+            if let Some(path) = shot {
                 sound::play("screenshot.wav");
                 let _ = slint::invoke_from_event_loop(move || {
                     crate::services::cloud::clip_saved(&path.to_string_lossy());
@@ -357,7 +421,7 @@ impl Runtime {
                 let vm = ui.global::<MainVM>();
                 let full = !vm.get_is_fullscreen();
                 vm.set_is_fullscreen(full);
-                set_window_chrome(&ui, full);
+                frame::set_chrome(&ui, full);
                 ui.window().set_fullscreen(full);
                 if !full {
                     ui.window().set_maximized(false);
@@ -367,91 +431,20 @@ impl Runtime {
     }
 }
 
-/// DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND on the main window. False while it has no HWND yet.
-fn apply_round_corners(ui: &AppWindow) -> bool {
-    set_window_chrome(ui, ui.global::<MainVM>().get_is_fullscreen())
-}
-
-/// Windowed: rounded corners + the system 1 px border. Fullscreen: square corners and no border (owner,
-/// 2026-11-17: "fullscreen is not quite full, a pixel or two strip around the whole window" - Win11 keeps
-/// rounding and outlining a borderless-fullscreen window that is not maximized).
-fn set_window_chrome(ui: &AppWindow, fullscreen: bool) -> bool {
-    let Some(hwnd) = nofocus::hwnd(ui.window()) else { return false };
-    use windows::Win32::Graphics::Dwm::{
-        DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DWMWCP_ROUND,
-    };
-    let pref = if fullscreen { DWMWCP_DONOTROUND } else { DWMWCP_ROUND };
-    // DWMWA_COLOR_NONE = 0xFFFFFFFE, DWMWA_COLOR_DEFAULT = 0xFFFFFFFF
-    let border: u32 = if fullscreen { 0xFFFF_FFFE } else { 0xFFFF_FFFF };
-    let ok = unsafe {
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_WINDOW_CORNER_PREFERENCE,
-            &pref as *const _ as *const _,
-            std::mem::size_of_val(&pref) as u32,
-        )
-    }
-    .is_ok();
-    let _ = unsafe { DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border as *const _ as *const _, 4) };
-    if !ok {
-        log::warn!("[Shell] window corners: DwmSetWindowAttribute failed");
-    }
-    ok
-}
-
-/// Frameless window resize zone (owner, 2026-11-17: "you have to catch one stupid pixel to resize"). The
-/// system frame used to give an ~8 px grab border; without it only the 1 px edge resized. Hit-testing the
-/// outer 8 px (DPI-scaled) of the client area as edges/corners restores it. Not when maximized/fullscreen.
-unsafe extern "system" fn resize_border_proc(
-    hwnd: windows::Win32::Foundation::HWND,
-    msg: u32,
-    wp: WPARAM,
-    lp: LPARAM,
-    _id: usize,
-    _data: usize,
-) -> windows::Win32::Foundation::LRESULT {
-    use windows::Win32::UI::Shell::DefSubclassProc;
-    let r = unsafe { DefSubclassProc(hwnd, msg, wp, lp) };
-    if msg != WM_NCHITTEST || r.0 != HTCLIENT as isize {
-        return r;
-    }
-    unsafe {
-        if IsZoomed(hwnd).as_bool() {
-            return r;
-        }
-        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32;
-        if style & WS_SIZEBOX.0 == 0 {
-            return r;
-        } // fullscreen / not resizable
-        let mut rc = windows::Win32::Foundation::RECT::default();
-        if GetWindowRect(hwnd, &mut rc).is_err() {
-            return r;
-        }
-        let dpi = windows::Win32::UI::HiDpi::GetDpiForWindow(hwnd).max(96) as i32;
-        let b = 8 * dpi / 96;
-        let x = (lp.0 & 0xFFFF) as i16 as i32;
-        let y = ((lp.0 >> 16) & 0xFFFF) as i16 as i32;
-        let (l, t, rr, bb) = (x < rc.left + b, y < rc.top + b, x >= rc.right - b, y >= rc.bottom - b);
-        let code = match (l, t, rr, bb) {
-            (true, true, _, _) => HTTOPLEFT,
-            (_, true, true, _) => HTTOPRIGHT,
-            (true, _, _, true) => HTBOTTOMLEFT,
-            (_, _, true, true) => HTBOTTOMRIGHT,
-            (true, _, _, _) => HTLEFT,
-            (_, _, true, _) => HTRIGHT,
-            (_, true, _, _) => HTTOP,
-            (_, _, _, true) => HTBOTTOM,
-            _ => return r,
-        };
-        windows::Win32::Foundation::LRESULT(code as isize)
-    }
-}
-fn install_resize_border(ui: &AppWindow) -> bool {
-    let Some(hwnd) = nofocus::hwnd(ui.window()) else { return false };
-    unsafe { windows::Win32::UI::Shell::SetWindowSubclass(hwnd, Some(resize_border_proc), 0x4c4152, 0).as_bool() }
-}
-
 thread_local! { static RUNTIME: RefCell<std::rc::Weak<Runtime>> = const { RefCell::new(std::rc::Weak::new()) }; }
+pub fn mic_off() -> bool {
+    RUNTIME.with(|r| r.borrow().upgrade()).is_some_and(|rt| rt.mic_off.get())
+}
+/// Switches the microphone off / on in the running recording (and for the next ones until Lag closes). Back on
+/// with push-to-talk: silent until the key is held, as before.
+pub fn toggle_mic() {
+    let Some(rt) = RUNTIME.with(|r| r.borrow().upgrade()) else { return };
+    let off = !rt.mic_off.get();
+    rt.mic_off.set(off);
+    let ptt = rt.ctx.upgrade().is_some_and(|c| c.settings().ptt_enabled);
+    rt.with_recorder(|r| r.mute_mic(off || ptt));
+    log::info!("[Strip] microphone switched {}.", if off { "off" } else { "on" });
+}
 /// Called by main after the event loop ends: stop recording before the process goes away.
 pub fn shutdown_recorder() {
     let runtime = RUNTIME.with(|r| r.borrow().upgrade());
@@ -470,6 +463,7 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
         ctx: Rc::downgrade(ctx),
         recorder: RefCell::default(),
         starting: Cell::new(false),
+        mic_off: Cell::new(false),
         debounce: RefCell::default(),
         buffer: RefCell::default(),
         last_target: RefCell::default(),
@@ -525,7 +519,7 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
     vm.on_push_to_talk(move |pressed| {
         if let (Some(ui), Some(ctx)) = (me.ui.upgrade(), me.ctx.upgrade()) {
             if ui.global::<MainVM>().get_is_recording() && ctx.settings().ptt_enabled {
-                me.with_recorder(|r| r.mute_mic(!pressed));
+                me.with_recorder(|r| r.mute_mic(!pressed || me.mic_off.get()));
             }
         }
     });
@@ -542,12 +536,34 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
             }
             let Some(me) = me.upgrade() else { return };
             if me.ui.upgrade().is_some_and(|ui| ui.global::<MainVM>().get_is_recording()) {
-                me.with_recorder(|r| r.mute_mic(s.ptt_enabled));
+                me.with_recorder(|r| r.mute_mic(s.ptt_enabled || me.mic_off.get()));
                 log::info!(
                     "[PTT] switched {} during recording -> mic {}",
                     if s.ptt_enabled { "on" } else { "off" },
                     if s.ptt_enabled { "muted" } else { "live" }
                 );
+            }
+        });
+    }
+    // Another microphone or output, from the strip or from Settings: the running recording moves over to it.
+    {
+        let me = Rc::downgrade(&runtime);
+        let devices = |s: &lag_core::settings::SettingsData| {
+            (s.mic_enabled, s.microphone_id.clone(), s.system_audio_device_id.clone())
+        };
+        let last = RefCell::new(devices(&ctx.settings()));
+        ctx.on_settings_changed(move |s| {
+            let now = devices(s);
+            if last.replace(now.clone()) == now {
+                return;
+            }
+            let Some(me) = me.upgrade() else { return };
+            let busy = me.ui.upgrade().is_some_and(|ui| {
+                let vm = ui.global::<MainVM>();
+                vm.get_is_recording() || vm.get_is_starting()
+            });
+            if busy {
+                me.with_recorder(|r| r.set_devices(s.clone()));
             }
         });
     }
@@ -563,7 +579,7 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
             ui.window().set_maximized(!ui.window().is_maximized());
         }
     });
-    // Window drag from the custom title bar. Windows' modal move loop (WM_NCLBUTTONDOWN/HTCAPTION) swallows
+    // Window drag from the custom title bar. The system's own move loop (on Windows a modal one) swallows
     // the mouse-up, so Slint would keep the pointer "grabbed" by the drag TouchArea and route EVERY later click
     // to it (whole window draggable, nothing clickable). So: start the move after Slint finished handling the
     // press, then hand Slint the missing release.
@@ -572,12 +588,7 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
         let weak = weak.clone();
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             let Some(ui) = weak.upgrade() else { return };
-            if let Some(hwnd) = nofocus::hwnd(ui.window()) {
-                unsafe {
-                    let _ = ReleaseCapture();
-                    SendMessageW(hwnd, WM_NCLBUTTONDOWN, Some(WPARAM(HTCAPTION as usize)), Some(LPARAM(0)));
-                }
-            }
+            frame::move_with_pointer(&ui);
             let pos = slint::LogicalPosition::new(-1.0, -1.0);
             ui.window().dispatch_event(slint::platform::WindowEvent::PointerReleased {
                 position: pos,
@@ -595,7 +606,7 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
         runtime.corners.start(TimerMode::Repeated, Duration::from_millis(250), move || {
             let Some(runtime) = weak.upgrade() else { return };
             let Some(ui) = runtime.ui.upgrade() else { return };
-            if !ui.window().is_visible() || (apply_round_corners(&ui) && install_resize_border(&ui)) {
+            if !ui.window().is_visible() || frame::install(&ui) {
                 runtime.corners.stop();
             }
         });
@@ -608,14 +619,8 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
             let _ = ui.show();
             ui.window().set_minimized(false);
             crate::shell::window_geometry::apply_state(&ui);
-            apply_round_corners(&ui);
-            install_resize_border(&ui);
-            if let Some(hwnd) = nofocus::hwnd(ui.window()) {
-                unsafe {
-                    let _ = ShowWindow(hwnd, SW_RESTORE);
-                    let _ = SetForegroundWindow(hwnd);
-                }
-            }
+            frame::install(&ui);
+            frame::bring_to_front(&ui);
         }
     });
     let me = Rc::downgrade(&runtime);
@@ -634,6 +639,14 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
         use winit::keyboard::{Key, NamedKey};
         // the middle button scrolls lists (shell/autoscroll.rs); it goes first, so nothing under it gets the press
         if let Some(ui) = me.upgrade().and_then(|me| me.ui.upgrade()) {
+            #[cfg(target_os = "linux")]
+            {
+                nofocus::window_event(event);
+                crate::shell::parent::on_event(&ui, event);
+                if crate::shell::hotkeys::window_key(event) || frame::on_event(&ui, event) {
+                    return EventResult::PreventDefault;
+                }
+            }
             if matches!(crate::shell::autoscroll::on_event(&ui, &autoscroll, event), EventResult::PreventDefault) {
                 return EventResult::PreventDefault;
             }
@@ -733,7 +746,7 @@ pub fn init(ui: &AppWindow, ctx: &Rc<AppCtx>) {
                 }
                 me.with_recorder(RecorderService::poll);
                 if ui.window().is_fullscreen() != vm.get_is_fullscreen() {
-                    set_window_chrome(&ui, vm.get_is_fullscreen());
+                    frame::set_chrome(&ui, vm.get_is_fullscreen());
                     ui.window().set_fullscreen(vm.get_is_fullscreen());
                 }
             }

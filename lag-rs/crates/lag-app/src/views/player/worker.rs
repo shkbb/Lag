@@ -170,7 +170,10 @@ pub(super) fn worker(rx: mpsc::Receiver<Command>, tx: mpsc::Sender<Message>, lat
                         if let Some(value) = muted {
                             let _ = p.set_mute(value);
                         }
-                        player = Some(Arc::new(p));
+                        let p = Arc::new(p);
+                        #[cfg(target_os = "linux")]
+                        crate::views::video::offer(crate::views::video::Output::Player, &p);
+                        player = Some(p);
                     }
                     Ok(Err(e)) => {
                         let _ = tx.send(Message::Event(
@@ -218,6 +221,9 @@ pub(super) fn worker(rx: mpsc::Receiver<Command>, tx: mpsc::Sender<Message>, lat
                     }
                     active_gen.store(gen, Ordering::Release);
                     let _ = tx.send(Message::LoadStarted(gen));
+                    // without a picture to draw into mpv would play the sound alone
+                    #[cfg(target_os = "linux")]
+                    crate::views::video::wait(crate::views::video::Output::Player);
                     path = next_path;
                     stopped = false;
                     let cloud = crate::services::cloud::stream::is_cloud_key(&path);

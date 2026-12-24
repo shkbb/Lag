@@ -7,6 +7,9 @@ license.workspace = true
 [dependencies]
 bindgen = { version = "0.72", optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 [features]
 bindgen = ["dep:bindgen"]
 

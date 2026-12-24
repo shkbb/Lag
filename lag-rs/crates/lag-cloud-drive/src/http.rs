@@ -107,6 +107,17 @@ pub trait HttpClient: Send + Sync {
     fn send(&self, request: Request, sink: &mut dyn Write) -> io::Result<Response>;
 }
 
+/// `write_all` without its retry on `Interrupted`: that is how a sink says "cancelled" (it would be asked for ever).
+pub(crate) fn deliver(sink: &mut dyn Write, mut data: &[u8]) -> io::Result<()> {
+    while !data.is_empty() {
+        match sink.write(data)? {
+            0 => return Err(io::ErrorKind::WriteZero.into()),
+            n => data = &data[n..],
+        }
+    }
+    Ok(())
+}
+
 /// Sends and collects the body (small JSON answers).
 pub fn send_collect(http: &dyn HttpClient, request: Request) -> io::Result<(Response, Vec<u8>)> {
     let mut body = Vec::new();

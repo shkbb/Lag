@@ -2,7 +2,7 @@
 //!
 //! Locking (deadlock-free by construction):
 //! * `state` (C# `_gate`) guards the session handles, carry-over, target info;
-//! * `Pipeline` (per session) guards the encoder + cadence grid + stall monitor and is locked by the WGC
+//! * `Pipeline` (per session) guards the encoder + cadence grid + stall monitor and is locked by the
 //!   frame callback for each frame (uncontended in steady state);
 //! * ORDER: a holder of a `Pipeline` lock may take `state`; nobody takes a `Pipeline` lock while holding
 //!   `state` (teardown/save clone the handles out of `state` first).
@@ -14,13 +14,12 @@
 
 use crate::cadence::CadenceGrid;
 use crate::carry::{self, CarryAudioTrack, CarryOverSegment, OwnedAudioTrack, Trimmed};
-use crate::d3d::D3D11Context;
 use crate::encoder::{self, EncoderChoice, VideoEncoder};
 use crate::engine::{CaptureMode, EngineEvent, EngineOptions, EngineStatus, EventSink};
 use crate::mux;
 use crate::ring::PacketRing;
 use crate::stall::CaptureStallMonitor;
-use crate::wgc::{CaptureTarget, WgcCapture};
+use crate::{Device, Frame};
 use lag_audio::clock::EngineClock;
 use lag_audio::tracks::AudioSession;
 use lag_audio::{AudioControls, AudioSourceOptions};
@@ -29,14 +28,18 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use windows::core::{BOOL, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, STILL_ACTIVE};
-use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFOEXW};
-use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetExitCodeProcess, OpenProcess, QueryFullProcessImageNameW, SetPriorityClass,
-    HIGH_PRIORITY_CLASS, NORMAL_PRIORITY_CLASS, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
-};
-use windows::Win32::UI::WindowsAndMessaging::{GetWindowRect, GetWindowThreadProcessId, IsWindow};
+
+/// What the system does: windows, screens, processes and the capture of them.
+#[cfg(target_os = "linux")]
+#[path = "engine_impl/linux.rs"]
+mod os;
+#[cfg(windows)]
+#[path = "engine_impl/windows.rs"]
+mod os;
+pub(crate) use os::is_supported;
+#[cfg(windows)]
+pub(crate) use os::card_of;
+use os::{is_process_alive, is_window, monitor_of_window, process_exe_name, window_pid, Capture, CaptureTarget};
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -132,11 +135,17 @@ struct GameRef {
     exe: String,
     name: String,
 }
+impl GameRef {
+    /// `foreground`: the window in front, None where the system does not tell (then a running game counts).
+    fn has_focus(&self, foreground: Option<isize>) -> bool {
+        foreground.is_none_or(|fg| fg != 0 && (fg == self.hwnd || window_pid(fg) == self.pid))
+    }
+}
 
 struct Session {
-    capture: WgcCapture,
+    capture: Capture,
     /// Replaced sources, stopped off-thread once the new source is live.
-    retiring: Vec<WgcCapture>,
+    retiring: Vec<Capture>,
     pipeline: Arc<Mutex<Pipeline>>,
     sources: Arc<Sources>,
     next_source_id: u64,
@@ -146,7 +155,7 @@ struct Session {
     game: Option<GameRef>,
     /// HMONITOR recorded when the desktop is shown (the game's monitor, or the configured one).
     monitor: isize,
-    /// Audio for the whole session (keeps running across source switches).
+    /// Audio for the whole session (keeps running across source switches; `set_game` moves it to another game).
     audio: Option<AudioState>,
 }
 
@@ -187,6 +196,7 @@ fn start_audio(opts: &EngineOptions, clock: Arc<EngineClock>, is_game: bool, gam
     let source = AudioSourceOptions {
         microphone_id: opts.microphone_id.clone(),
         apps_mode: if opts.audio_mode_by_target { is_game } else { opts.apps_audio_mode },
+        by_target: opts.audio_mode_by_target,
         apps: opts.audio_apps.clone(),
         system_enabled: opts.system_audio_enabled,
         system_volume: opts.system_volume,
@@ -232,7 +242,7 @@ fn start_audio(opts: &EngineOptions, clock: Arc<EngineClock>, is_game: bool, gam
 
 struct State {
     options: EngineOptions,
-    d3d: Option<Arc<D3D11Context>>,
+    d3d: Option<Arc<Device>>,
     encoder_choice: Option<EncoderChoice>,
     session: Option<Session>,
     ring: Option<Arc<PacketRing>>,
@@ -257,14 +267,9 @@ struct Shared {
     frames_encoded: AtomicU64,
     stats: Mutex<StatsWindow>,
     /// Recording overlays (webcam / keys / stats), engine-wide like C#'s `_overlay`; used by the frame path.
-    overlay: Mutex<Option<SendOverlay>>,
+    overlay: Mutex<Option<os::Overlay>>,
+    desktop: os::Desktop,
 }
-
-/// The compositor holds D2D/DirectWrite COM objects. They are only ever touched under the `overlay` mutex
-/// (one frame at a time), which is the serialised access D2D allows; the D3D device is multithread-protected.
-struct SendOverlay(crate::overlay::OverlayCompositor);
-// SAFETY: see the type docs: access is serialised by `Shared::overlay`.
-unsafe impl Send for SendOverlay {}
 
 #[derive(Default)]
 struct StatsWindow {
@@ -313,28 +318,35 @@ impl Engine {
                 frames_encoded: AtomicU64::new(0),
                 stats: Mutex::new(StatsWindow::default()),
                 overlay: Mutex::new(None),
+                desktop: os::Desktop::new(),
             }),
             timer: Mutex::new(None),
         }
     }
 
     pub(crate) fn start(&self, options: EngineOptions) -> Result<(), String> {
-        crate::perf_guard::apply_once();
+        os::prepare();
+        self.shared.desktop.start();
         {
             let mut st = lock(&self.shared.state);
             let device = match &st.d3d {
-                Some(device) if st.options.adapter_index == options.adapter_index => Arc::clone(device),
-                _ => Arc::new(D3D11Context::new(options.adapter_index).map_err(|e| e.message())?),
+                Some(device)
+                    if st.options.adapter_index == options.adapter_index
+                        && st.options.monitor_device_id == options.monitor_device_id =>
+                {
+                    Arc::clone(device)
+                }
+                _ => Arc::new(os::device(options.adapter_index, options.monitor_device_id.as_deref())?),
             };
             let choice = encoder::select_for_adapter(
                 encoder::available(),
                 options.preferred_codec.as_deref(),
-                device.vendor_id,
+                device.coder().vendor_id,
             )
             .ok_or("No usable video encoder.")?;
             log::info!(
-                "[capture] requested adapter {}, actual {}, encoder {}",
-                options.adapter_index, device.adapter_name, choice.ffmpeg_name
+                "[capture] requested adapter {}, captures {}, encodes {}, encoder {}",
+                options.adapter_index, device.adapter_name, device.coder().adapter_name, choice.ffmpeg_name
             );
             st.d3d = Some(device);
             log::info!(
@@ -366,9 +378,9 @@ impl Engine {
             *ov = None;
             if overlay_opts.any_enabled() {
                 let d3d = st.d3d.clone().expect("device created above");
-                match crate::overlay::OverlayCompositor::new(&d3d, overlay_opts) {
-                    Ok(o) => *ov = Some(SendOverlay(o)),
-                    Err(e) => log::info!("[VfrReplayEngine] overlay init failed: {}", e.message()),
+                match os::Overlay::new(&d3d, overlay_opts) {
+                    Ok(o) => *ov = Some(o),
+                    Err(e) => log::info!("[VfrReplayEngine] overlay init failed: {e}"),
                 }
             }
         }
@@ -394,6 +406,7 @@ impl Engine {
             let _ = handle.join();
         }
         teardown(&self.shared, false);
+        self.shared.desktop.release();
         *lock(&self.shared.overlay) = None; // C# Stop(): _overlay.Dispose()
     }
 
@@ -424,6 +437,7 @@ impl Engine {
             frames_captured: self.shared.frames_captured.load(Ordering::Relaxed),
             frames_encoded: self.shared.frames_encoded.load(Ordering::Relaxed),
             friendly_encoder: st.encoder_choice.as_ref().map_or("\u{2014}".into(), |c| c.friendly_name.to_string()),
+            access: self.shared.desktop.access(),
             avg_stage_ms: avg,
         }
     }
@@ -454,13 +468,25 @@ impl Engine {
     }
 
     pub(crate) fn set_mic_muted(&self, muted: bool) {
-        let st = lock(&self.shared.state);
+        let mut st = lock(&self.shared.state);
+        // a new session (another game, a display change) starts the way the microphone is now
+        st.options.mic_start_muted = muted;
         if let Some(a) = st.session.as_ref().and_then(|s| s.audio.as_ref()) {
             a.session.controls().set_mic_muted(muted);
         }
     }
 
-    pub(crate) fn save_replay(&self) -> Option<String> {
+    pub(crate) fn set_audio_devices(&self, microphone: Option<String>, system: Option<String>) {
+        let mut st = lock(&self.shared.state);
+        // a new session opens them too
+        st.options.microphone_id = microphone.clone();
+        st.options.system_audio_device_id = system.clone();
+        if let Some(a) = st.session.as_ref().and_then(|s| s.audio.as_ref()) {
+            a.session.set_devices(microphone, system);
+        }
+    }
+
+    pub(crate) fn save_replay(&self) -> Result<String, crate::engine::SaveError> {
         save_replay(&self.shared)
     }
 }
@@ -509,6 +535,11 @@ fn evaluate_lock(
         )
     };
     let mut kind = kind;
+    if kind != LockKind::None && shared.desktop.is_lost() {
+        log::info!("[VfrReplayEngine] the screen is no longer given to Lag \u{2014} releasing capture.");
+        teardown(shared, true);
+        kind = LockKind::None;
+    }
     if kind == LockKind::Game {
         if is_window(hwnd) && is_process_alive(pid) {
             if forced == 0 && mode != CaptureMode::Display {
@@ -627,15 +658,15 @@ fn review_game_lock(
 
 // ---------------------------------------------------------------- hot-swappable sources
 
-fn window_rect(hwnd: isize) -> Option<(i32, i32)> {
-    let mut r = RECT::default();
-    unsafe { GetWindowRect(HWND(hwnd as *mut _), &mut r) }.ok()?;
-    Some((r.right - r.left, r.bottom - r.top))
+/// A window's size (Linux: the size of the screen, which is recorded whole).
+fn window_size(shared: &Arc<Shared>, hwnd: isize) -> Option<(i32, i32)> {
+    let (device, opts) = device_and_options(shared)?;
+    shared.desktop.window_size(hwnd, &device, &opts, &|| shared.running.load(Ordering::Acquire))
 }
 
-fn monitor_of_window(hwnd: isize) -> isize {
-    use windows::Win32::Graphics::Gdi::{MonitorFromWindow, MONITOR_DEFAULTTONEAREST};
-    unsafe { MonitorFromWindow(HWND(hwnd as *mut _), MONITOR_DEFAULTTONEAREST) }.0 as isize
+fn device_and_options(shared: &Arc<Shared>) -> Option<(Arc<Device>, EngineOptions)> {
+    let st = lock(&shared.state);
+    Some((st.d3d.clone()?, st.options.clone()))
 }
 
 /// Same aspect within 2%: the source fills the session frame without bars.
@@ -648,6 +679,11 @@ fn aspect_compatible(w: i32, h: i32, out_w: i32, out_h: i32) -> bool {
 fn switch_source(shared: &Arc<Shared>, target: CaptureTarget, showing: Showing) -> Result<(), String> {
     let (d3d, opts, pipeline, sources, id) = {
         let mut st = lock(&shared.state);
+        if st.options.screens.is_some() {
+            // the game is in the picture with its screen, and stays there
+            st.session.as_mut().ok_or("no session")?.showing = showing;
+            return Ok(());
+        }
         let d3d = st.d3d.clone().ok_or("no device")?;
         let opts = st.options.clone();
         let s = st.session.as_mut().ok_or("no session")?;
@@ -656,12 +692,14 @@ fn switch_source(shared: &Arc<Shared>, target: CaptureTarget, showing: Showing) 
         (d3d, opts, s.pipeline.clone(), s.sources.clone(), id)
     };
     sources.pending.store(id, Ordering::Release); // before start: the first frame may arrive during start
-    let mut capture = WgcCapture::new(target);
     let cb = source_callback(shared, &pipeline, &sources, id);
-    if let Err(e) = capture.start(&d3d, opts.capture_cursor, opts.max_fps, cb, Box::new(|| {})) {
-        let _ = sources.pending.compare_exchange(id, 0, Ordering::AcqRel, Ordering::Acquire);
-        return Err(e.message());
-    }
+    let capture = match shared.desktop.capture(target, &d3d, &opts, cb) {
+        Ok(capture) => capture,
+        Err(e) => {
+            let _ = sources.pending.compare_exchange(id, 0, Ordering::AcqRel, Ordering::Acquire);
+            return Err(e);
+        }
+    };
     {
         let mut st = lock(&shared.state);
         let Some(s) = st.session.as_mut() else { return Err("session ended".into()) };
@@ -680,7 +718,7 @@ fn switch_source(shared: &Arc<Shared>, target: CaptureTarget, showing: Showing) 
         if sources.pending.compare_exchange(id, 0, Ordering::AcqRel, Ordering::Acquire).is_ok() {
             sources.active.store(id, Ordering::Release); // timed out waiting for its first frame
         }
-        let retired: Vec<WgcCapture> = {
+        let retired: Vec<Capture> = {
             let mut st = lock(&shared2.state);
             st.session.as_mut().map(|s| std::mem::take(&mut s.retiring)).unwrap_or_default()
         };
@@ -729,6 +767,9 @@ fn game_ended_switch_to_desktop(shared: &Arc<Shared>) -> bool {
         let mut st = lock(&shared.state);
         if let Some(s) = st.session.as_mut() {
             s.game = None;
+            if let Some(a) = &s.audio {
+                a.session.set_game(0);
+            }
         }
         st.lock_kind = LockKind::Desktop;
         st.locked_hwnd = 0;
@@ -741,7 +782,7 @@ fn game_ended_switch_to_desktop(shared: &Arc<Shared>) -> bool {
 /// A game appeared while recording the desktop: switch the same session to it when its window fits the
 /// session frame (same aspect); otherwise the caller starts a new session (with carry-over).
 fn desktop_to_game_in_place(shared: &Arc<Shared>, cand: &crate::detect::GameCandidate) -> bool {
-    let Some((w, h)) = window_rect(cand.hwnd) else { return false };
+    let Some((w, h)) = window_size(shared, cand.hwnd) else { return false };
     let fits = {
         let st = lock(&shared.state);
         st.session.as_ref().is_some_and(|s| aspect_compatible(w, h, s.out_w, s.out_h))
@@ -757,7 +798,7 @@ fn desktop_to_game_in_place(shared: &Arc<Shared>, cand: &crate::detect::GameCand
         name: if cand.game_name.trim().is_empty() { cand.exe.clone() } else { cand.game_name.clone() },
     };
     // In "follow screen" mode the game only replaces the desktop while it has focus.
-    let show_game = !follow || game_has_focus(&game);
+    let show_game = !follow || game.has_focus(os::foreground());
     if show_game && switch_source(shared, CaptureTarget::Window(game.hwnd), Showing::GameWindow).is_err() {
         return false;
     }
@@ -766,6 +807,10 @@ fn desktop_to_game_in_place(shared: &Arc<Shared>, cand: &crate::detect::GameCand
         if let Some(s) = st.session.as_mut() {
             s.game = Some(game.clone());
             s.monitor = monitor_of_window(game.hwnd);
+            // The same session goes on, but this is another process than the one heard so far.
+            if let Some(a) = &s.audio {
+                a.session.set_game(game.pid);
+            }
         }
         st.lock_kind = LockKind::Game;
         st.locked_hwnd = game.hwnd;
@@ -773,12 +818,6 @@ fn desktop_to_game_in_place(shared: &Arc<Shared>, cand: &crate::detect::GameCand
     }
     set_target(shared, Some(&game), if show_game { Showing::GameWindow } else { Showing::Monitor });
     true
-}
-
-fn game_has_focus(game: &GameRef) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
-    let fg = unsafe { GetForegroundWindow() }.0 as isize;
-    fg != 0 && (fg == game.hwnd || window_pid(fg) == game.pid)
 }
 
 /// "Follow screen" mode: called on every foreground change (focus watcher thread).
@@ -795,7 +834,7 @@ fn on_foreground_changed(shared: &Arc<Shared>, fg: isize) {
     if !follow {
         return;
     }
-    let focused = fg == game.hwnd || window_pid(fg) == game.pid;
+    let focused = game.has_focus(Some(fg));
     let want = if focused { Showing::GameWindow } else { Showing::Monitor };
     if want == showing {
         return;
@@ -814,85 +853,33 @@ fn on_foreground_changed(shared: &Arc<Shared>, fg: isize) {
     }
 }
 
-// ---------------------------------------------------------------- focus watcher (EVENT_SYSTEM_FOREGROUND)
-
-static FOCUS_SINK: Mutex<Option<std::sync::mpsc::Sender<isize>>> = Mutex::new(None);
-
-unsafe extern "system" fn on_win_event(
-    _hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
-    _event: u32,
-    hwnd: HWND,
-    _id_object: i32,
-    _id_child: i32,
-    _thread: u32,
-    _time: u32,
-) {
-    // Hook callback: only enqueue (never block the system's event delivery).
-    if let Some(tx) = lock(&FOCUS_SINK).as_ref() {
-        let _ = tx.send(hwnd.0 as isize);
-    }
-}
-
-/// Starts (once per process) the foreground watcher: a message-loop thread with an out-of-context
-/// WinEvent hook, plus a worker that applies the switches.
+/// Starts (once per process) the foreground watcher: Alt+Tab fires a burst of changes, `os` reports the latest one.
 fn start_focus_watcher(shared: &Arc<Shared>) {
     static STARTED: std::sync::Once = std::sync::Once::new();
     let shared = Arc::downgrade(shared);
     STARTED.call_once(move || {
-        let (tx, rx) = std::sync::mpsc::channel::<isize>();
-        *lock(&FOCUS_SINK) = Some(tx);
-        let _ = std::thread::Builder::new().name("LagFocusHook".into()).spawn(|| unsafe {
-            use windows::Win32::UI::Accessibility::SetWinEventHook;
-            use windows::Win32::UI::WindowsAndMessaging::{
-                DispatchMessageW, GetMessageW, TranslateMessage, EVENT_SYSTEM_FOREGROUND, MSG, WINEVENT_OUTOFCONTEXT,
-                WINEVENT_SKIPOWNPROCESS,
-            };
-            let hook = SetWinEventHook(
-                EVENT_SYSTEM_FOREGROUND,
-                EVENT_SYSTEM_FOREGROUND,
-                None,
-                Some(on_win_event),
-                0,
-                0,
-                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
-            );
-            if hook.is_invalid() {
-                log::info!("[VfrReplayEngine] foreground hook unavailable \u{2014} follow-screen mode disabled.");
-                return;
+        os::watch_foreground(move |fg| {
+            let Some(shared) = shared.upgrade() else { return false };
+            if shared.running.load(Ordering::Acquire) {
+                on_foreground_changed(&shared, fg);
             }
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
-        });
-        let _ = std::thread::Builder::new().name("LagFocusWorker".into()).spawn(move || {
-            while let Ok(mut fg) = rx.recv() {
-                // Alt+Tab fires a burst of foreground changes; act on the latest one.
-                while let Ok(next) = rx.try_recv() {
-                    fg = next;
-                }
-                let Some(shared) = shared.upgrade() else { return };
-                if shared.running.load(Ordering::Acquire) {
-                    on_foreground_changed(&shared, fg);
-                }
-            }
-        });
+            true
+        })
     });
 }
 
 fn output_dims(target_height: i32, src_w: i32, src_h: i32) -> (i32, i32) {
     let out_h = if target_height > 0 && target_height < src_h { target_height } else { src_h };
-    let out_w = ((src_w as f64 * out_h as f64 / src_h as f64).round()) as i32;
-    (out_w & !1, out_h & !1)
+    if out_h == src_h {
+        return (src_w & !1, out_h & !1);
+    }
+    // the nearest even width: 1920 for a source of 3440x1936, not 1918
+    let out_w = (src_w as f64 * out_h as f64 / src_h as f64 / 2.).round() as i32 * 2;
+    (out_w, out_h & !1)
 }
 
 fn lock_onto_window(shared: &Arc<Shared>, hwnd: isize, pid: u32, exe: &str, game_name: Option<&str>) {
-    let mut r = RECT::default();
-    if unsafe { GetWindowRect(HWND(hwnd as *mut _), &mut r) }.is_err() {
-        return;
-    }
-    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    let Some((w, h)) = window_size(shared, hwnd) else { return };
     if w < 2 || h < 2 {
         return;
     }
@@ -915,14 +902,9 @@ fn lock_onto_window(shared: &Arc<Shared>, hwnd: isize, pid: u32, exe: &str, game
 }
 
 fn lock_onto_monitor(shared: &Arc<Shared>, device: Option<&str>) {
-    let Some((hmon, w, h, name)) = resolve_monitor(device) else {
-        log::info!("[VfrReplayEngine] no monitor to capture (id='{}').", device.unwrap_or(""));
-        return;
-    };
-    if w < 2 || h < 2 {
-        log::info!("[VfrReplayEngine] no monitor to capture (id='{}').", device.unwrap_or(""));
-        return;
-    }
+    let Some((d3d, opts)) = device_and_options(shared) else { return };
+    let wanted = || shared.running.load(Ordering::Acquire);
+    let Some((hmon, w, h, name)) = shared.desktop.monitor(device, &d3d, &opts, &wanted) else { return };
     let th = lock(&shared.state).options.target_height;
     let (ow, oh) = output_dims(th, w, h);
     start_session(
@@ -956,6 +938,49 @@ struct SessionTarget {
     exe: Option<String>,
 }
 
+/// The encoder of a session. `light`: the screen is in HDR mode. An HDR clip needs an encoder with 10 bits; without one
+/// (or without the user's wish) the clip is an ordinary one, into which the bright light is bent.
+fn open_encoder(
+    d3d: &Device,
+    choice: encoder::EncoderChoice,
+    (w, h): (i32, i32),
+    opts: &EngineOptions,
+    fps: i32,
+    light: Option<crate::hdr::Screen>,
+) -> Result<VideoEncoder, String> {
+    let asked = opts.preferred_codec.as_deref();
+    let open = |choice: encoder::EncoderChoice, picture| {
+        let (w, h) = encoder::within_limits(&choice, w, h);
+        VideoEncoder::new(d3d, choice, w, h, opts.bitrate_kbps, opts.preset, fps, picture)
+    };
+    let mut picture = encoder::Picture::default();
+    let mut refused = false;
+    if let Some(screen) = light {
+        picture.white = screen.white;
+        if opts.hdr {
+            let made = encoder::for_hdr(encoder::available(), &choice, asked)
+                .ok_or_else(|| "no encoder with 10 bits, or another codec was asked for".to_string())
+                .and_then(|choice| open(choice, encoder::Picture { hdr: Some(screen.mastering), ..picture }));
+            match made {
+                Ok(encoder) => {
+                    HDR_REFUSED.store(false, Ordering::Release);
+                    log::info!("[hdr] recording in HDR ({}).", encoder.choice().friendly_name);
+                    return Ok(encoder);
+                }
+                Err(e) => log::info!("[hdr] recording an ordinary clip: {e}."),
+            }
+            refused = true;
+        }
+    }
+    HDR_REFUSED.store(refused, Ordering::Release);
+    open(encoder::for_size(choice, asked, d3d, (w, h)), picture)
+}
+static HDR_REFUSED: AtomicBool = AtomicBool::new(false);
+/// The screen shows HDR and HDR is wanted, but the last recording had to go without it.
+pub fn is_hdr_refused() -> bool {
+    HDR_REFUSED.load(Ordering::Acquire)
+}
+
 fn start_session(shared: &Arc<Shared>, session: SessionTarget) {
     let SessionTarget {
         capture: target,
@@ -974,7 +999,9 @@ fn start_session(shared: &Arc<Shared>, session: SessionTarget) {
             (st.d3d.clone().ok_or("no device")?, st.encoder_choice.clone().ok_or("no encoder")?, st.options.clone())
         };
         let fps_hint = if opts.max_fps > 0 { opts.max_fps } else { 120 };
-        let enc = VideoEncoder::new(&d3d, choice, out_w, out_h, opts.bitrate_kbps, opts.preset, fps_hint)?;
+        let light = shared.desktop.light(target, &opts);
+        let enc = open_encoder(&d3d, choice, (out_w, out_h), &opts, fps_hint, light)?;
+        let (out_w, out_h) = (enc.width(), enc.height());
         let ring = Arc::new(PacketRing::live_video(opts.buffer_seconds));
         let pipeline = Arc::new(Mutex::new(Pipeline {
             encoder: enc,
@@ -983,7 +1010,6 @@ fn start_session(shared: &Arc<Shared>, session: SessionTarget) {
             timeline_reset_pending: true, // new session: re-anchor grid + stall tracking on frame 1
             fps_adapt_done: false,
         }));
-        let mut capture = WgcCapture::new(target);
         let game = (kind == LockKind::Game).then(|| GameRef {
             hwnd,
             pid,
@@ -1004,8 +1030,7 @@ fn start_session(shared: &Arc<Shared>, session: SessionTarget) {
         shared.clock.restart(); // a fresh session/clock is never paused
         let sources = Arc::new(Sources { active: AtomicU64::new(1), pending: AtomicU64::new(0) });
         let on_frame = source_callback(shared, &pipeline, &sources, 1);
-        let on_closed = Box::new(|| {});
-        capture.start(&d3d, opts.capture_cursor, opts.max_fps, on_frame, on_closed).map_err(|e| e.message())?;
+        let capture = shared.desktop.capture(target, &d3d, &opts, on_frame)?;
         let monitor = match target {
             CaptureTarget::Monitor(m) => m,
             CaptureTarget::Window(h) => monitor_of_window(h),
@@ -1025,27 +1050,34 @@ fn start_session(shared: &Arc<Shared>, session: SessionTarget) {
         });
         // Audio for the whole session (C# StartAudio): same clock as video.
         let audio = start_audio(&opts, shared.clock.current(), kind == LockKind::Game, pid);
-        if let Some(s) = lock(&shared.state).session.as_mut() {
-            s.audio = audio;
+        {
+            let mut st = lock(&shared.state);
+            // switched while this session's audio was starting
+            let muted = st.options.mic_start_muted;
+            if let Some(a) = audio.as_ref() {
+                a.session.controls().set_mic_muted(muted);
+                let devices = (&st.options.microphone_id, &st.options.system_audio_device_id);
+                if devices != (&opts.microphone_id, &opts.system_audio_device_id) {
+                    a.session.set_devices(devices.0.clone(), devices.1.clone());
+                }
+            }
+            if let Some(s) = st.session.as_mut() {
+                s.audio = audio;
+            }
         }
         if opts.follow_focus {
             start_focus_watcher(shared);
             // Locked while the game is not in front (e.g. detected in the background): show the screen now.
             if let Some(g) = &game {
-                if !game_has_focus(g) {
-                    on_foreground_changed(
-                        shared,
-                        unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as isize,
-                    );
+                if !g.has_focus(os::foreground()) {
+                    on_foreground_changed(shared, os::foreground().unwrap_or(0));
                 }
             }
         }
-        unsafe {
-            let _ = SetPriorityClass(GetCurrentProcess(), HIGH_PRIORITY_CLASS);
-        }
-        // AUDIO: start the audio session (game pid for apps mode) here.
+        os::set_high_priority(true);
         log::info!(
-            "[VfrReplayEngine] Locked onto {label} @ {out_w}x{out_h} (WGC {} capture).",
+            "[VfrReplayEngine] Locked onto {label} @ {out_w}x{out_h} ({} {} capture).",
+            os::CAPTURE_NAME,
             if kind == LockKind::Desktop { "monitor" } else { "window" }
         );
         (shared.events)(EngineEvent::TargetChanged);
@@ -1063,9 +1095,9 @@ fn source_callback(
     pipeline: &Arc<Mutex<Pipeline>>,
     sources: &Arc<Sources>,
     id: u64,
-) -> crate::wgc::FrameCallback {
+) -> os::FrameCallback {
     let (shared, pipeline, sources) = (shared.clone(), pipeline.clone(), sources.clone());
-    Box::new(move |tex: &windows::Win32::Graphics::Direct3D11::ID3D11Texture2D, _ticks: i64| {
+    Box::new(move |tex: &Frame, _ticks: i64| {
         if sources.active.load(Ordering::Acquire) != id {
             // First frame of the source we are switching to: it takes over from here.
             if sources.pending.compare_exchange(id, 0, Ordering::AcqRel, Ordering::Acquire).is_err() {
@@ -1077,11 +1109,7 @@ fn source_callback(
     })
 }
 
-fn on_frame(
-    shared: &Arc<Shared>,
-    pipeline: &Arc<Mutex<Pipeline>>,
-    tex: &windows::Win32::Graphics::Direct3D11::ID3D11Texture2D,
-) {
+fn on_frame(shared: &Arc<Shared>, pipeline: &Arc<Mutex<Pipeline>>, tex: &Frame) {
     if shared.clock.is_paused() {
         return;
     }
@@ -1099,17 +1127,17 @@ fn on_frame(
         let o0 = Instant::now();
         let composed = {
             let mut ov = lock(&shared.overlay);
-            match ov.as_mut().map(|o| o.0.compose(tex)) {
+            match ov.as_mut().map(|o| o.compose(tex, p.encoder.picture().white)) {
                 Some(Ok(Some(t))) => Some(t),
                 Some(Err(e)) => {
-                    log::info!("[VfrReplayEngine] overlay compose error: {}", e.message());
+                    log::info!("[VfrReplayEngine] overlay compose error: {e}");
                     None
                 }
                 _ => None,
             }
         };
         overlay_us = o0.elapsed().as_micros() as i64;
-        let frame = composed.as_ref().unwrap_or(tex);
+        let frame = composed.as_ref().map_or(tex, std::borrow::Borrow::borrow);
         let t0 = p.encoder.timings;
         if let Ok(packets) = p.encoder.encode(frame, pts) {
             if let Some(ring) = lock(&shared.state).ring.clone() {
@@ -1146,21 +1174,16 @@ fn maybe_adapt_fps_hint(shared: &Arc<Shared>, p: &mut Pipeline, elapsed_us: i64)
         return;
     }
     log::info!("[fps-adapt] reopening encoder {hint}\u{2192}{measured} ...");
-    let (d3d, choice, opts) = {
-        let st = lock(&shared.state);
-        match (st.d3d.clone(), st.encoder_choice.clone()) {
-            (Some(d), Some(c)) => (d, c, st.options.clone()),
-            _ => return,
-        }
-    };
+    let Some((d3d, opts)) = device_and_options(shared) else { return };
     let fresh = match VideoEncoder::new(
         &d3d,
-        choice,
+        p.encoder.choice().clone(),
         p.encoder.width(),
         p.encoder.height(),
         opts.bitrate_kbps,
         opts.preset,
         measured,
+        p.encoder.picture(),
     ) {
         Ok(e) => e,
         Err(e) => {
@@ -1314,9 +1337,7 @@ fn teardown(shared: &Arc<Shared>, keep_carry: bool) {
         lock(&shared.state).carry = None;
     }
     log::info!("[Teardown] complete @ {}ms", t.elapsed().as_millis());
-    unsafe {
-        let _ = SetPriorityClass(GetCurrentProcess(), NORMAL_PRIORITY_CLASS);
-    }
+    os::set_high_priority(false);
 }
 
 fn capture_carry_over(
@@ -1381,15 +1402,28 @@ fn new_clip_path(library: &str, format: &str) -> String {
         _ => "mp4",
     };
     let _ = std::fs::create_dir_all(library);
-    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    let name = format!(
-        "{:04}-{:02}-{:02}_{:02}-{:02}-{:02}-Replay.{ext}",
-        t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond
-    );
+    let name = format!("{}-Replay.{ext}", crate::stall::LocalTime::now().for_file_name());
     std::path::Path::new(library).join(name).to_string_lossy().into_owned()
 }
 
-fn save_replay(shared: &Arc<Shared>) -> Option<String> {
+/// Frames for an encoder on another card are a little behind: the clip gets the last ones too. Takes the pipeline without
+/// the state, as `on_frame` takes them the other way round.
+fn take_in_late_frames(shared: &Arc<Shared>) {
+    let (pipeline, ring) = {
+        let st = lock(&shared.state);
+        (st.session.as_ref().map(|s| s.pipeline.clone()), st.ring.clone())
+    };
+    if let (Some(pipeline), Some(ring)) = (pipeline, ring) {
+        let mut pipeline = lock(&pipeline);
+        for packet in pipeline.encoder.pump(true) {
+            ring.add(packet);
+        }
+    }
+}
+
+fn save_replay(shared: &Arc<Shared>) -> Result<String, crate::engine::SaveError> {
+    use crate::engine::SaveError;
+    take_in_late_frames(shared);
     // Snapshot audio and video from the same session even during a target switch.
     let st = lock(&shared.state);
     let mut carry = st.carry.clone();
@@ -1419,14 +1453,20 @@ fn save_replay(shared: &Arc<Shared>) -> Option<String> {
     drop(st);
     // Never acquire the pipeline mutex while holding state.
     let live_spec = pipeline.as_ref().filter(|_| !live_video.is_empty()).map(|p| lock(p).encoder.stream_spec());
+    let coder = pipeline.as_ref().map(|p| lock(p).encoder.choice().ffmpeg_name);
     if live_spec.is_none() && carry.is_none() {
         log::info!("[VfrReplayEngine] SaveReplay: no active capture and nothing carried over.");
-        return None;
+        return Err(SaveError::Nothing);
     }
     let path = new_clip_path(&opts.library_path, &opts.file_format);
     let mut tag = None;
     let ok = match carry {
-        None => mux::write(&path, live_spec.as_ref()?, &live_video, &carry::as_mux_tracks(&live_audio)),
+        None => mux::write(
+            &path,
+            live_spec.as_ref().ok_or(SaveError::Nothing)?,
+            &live_video,
+            &carry::as_mux_tracks(&live_audio),
+        ),
         Some(carry) => {
             let head_video = carry.video_rebased();
             let head_audio: Vec<OwnedAudioTrack> = carry
@@ -1459,7 +1499,7 @@ fn save_replay(shared: &Arc<Shared>) -> Option<String> {
                         let merged = carry::merge_audio(&head_audio, &live_audio, offset);
                         mux::write(&path, &carry.video_spec, &video, &carry::as_mux_tracks(&merged))
                     } else {
-                        let enc_name = choice.as_ref().map_or("libx264", |c| c.ffmpeg_name);
+                        let enc_name = coder.or(choice.as_ref().map(|c| c.ffmpeg_name)).unwrap_or("libx264");
                         let ok = carry::transcode_stitch(
                             &path,
                             carry::StitchPart { spec: &carry.video_spec, video: &head_video, audio: &head_audio },
@@ -1505,86 +1545,10 @@ fn save_replay(shared: &Arc<Shared>) -> Option<String> {
     };
     lock(&shared.state).last_saved_game_tag = tag;
     if !ok {
-        return None;
+        return Err(SaveError::Write);
     }
     (shared.events)(EngineEvent::ReplaySaved(path.clone()));
-    Some(path)
-}
-
-// ---------------------------------------------------------------- Win32 helpers
-
-fn is_window(hwnd: isize) -> bool {
-    hwnd != 0 && unsafe { IsWindow(Some(HWND(hwnd as *mut _))) }.as_bool()
-}
-
-fn window_pid(hwnd: isize) -> u32 {
-    let mut pid = 0u32;
-    unsafe { GetWindowThreadProcessId(HWND(hwnd as *mut _), Some(&mut pid)) };
-    pid
-}
-
-fn is_process_alive(pid: u32) -> bool {
-    if pid == 0 {
-        return false;
-    }
-    unsafe {
-        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
-        let mut code = 0u32;
-        let ok = GetExitCodeProcess(h, &mut code).is_ok() && code == STILL_ACTIVE.0 as u32;
-        let _ = CloseHandle(h);
-        ok
-    }
-}
-
-/// `<ProcessName>.exe` like C# `Process.ProcessName + ".exe"`.
-pub(crate) fn process_exe_name(pid: u32) -> Option<String> {
-    unsafe {
-        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        let r = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len);
-        let _ = CloseHandle(h);
-        r.ok()?;
-        let full = String::from_utf16_lossy(&buf[..len as usize]);
-        let file = full.rsplit(['\\', '/']).next()?.to_string();
-        let stem = file.strip_suffix(".exe").or_else(|| file.strip_suffix(".EXE")).unwrap_or(&file);
-        Some(format!("{stem}.exe"))
-    }
-}
-
-/// HMONITOR + size + device name for `device` (`\\.\DISPLAYn`), or the primary monitor when None/empty.
-fn resolve_monitor(device: Option<&str>) -> Option<(isize, i32, i32, String)> {
-    struct Ctx<'a> {
-        want: Option<&'a str>,
-        found: Option<(isize, i32, i32, String)>,
-    }
-    unsafe extern "system" fn cb(h: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
-        let ctx = unsafe { &mut *(data.0 as *mut Ctx) };
-        if ctx.found.is_some() {
-            return true.into();
-        }
-        let mut info = MONITORINFOEXW::default();
-        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
-        if unsafe { GetMonitorInfoW(h, &mut info.monitorInfo as *mut _ as *mut _) }.as_bool() {
-            let len = info.szDevice.iter().position(|&c| c == 0).unwrap_or(info.szDevice.len());
-            let name = String::from_utf16_lossy(&info.szDevice[..len]);
-            let primary = info.monitorInfo.dwFlags & 1 != 0;
-            let matched = match ctx.want {
-                None | Some("") => primary,
-                Some(w) => name.eq_ignore_ascii_case(w),
-            };
-            if matched {
-                let m = info.monitorInfo.rcMonitor;
-                ctx.found = Some((h.0 as isize, m.right - m.left, m.bottom - m.top, name));
-            }
-        }
-        true.into()
-    }
-    let mut ctx = Ctx { want: device, found: None };
-    unsafe {
-        let _ = EnumDisplayMonitors(None, None, Some(cb), LPARAM(&mut ctx as *mut Ctx as isize));
-    }
-    ctx.found
+    Ok(path)
 }
 
 #[cfg(test)]
@@ -1596,20 +1560,7 @@ mod tests {
         assert_eq!(output_dims(1080, 3440, 1440), (2580, 1080)); // Medal's ultrawide sweet spot
         assert_eq!(output_dims(0, 1921, 1081), (1920, 1080));
         assert_eq!(output_dims(2160, 1920, 1080), (1920, 1080)); // never upscale
-    }
-
-    #[test]
-    fn primary_monitor_resolves() {
-        let (h, w, hgt, name) = resolve_monitor(None).expect("primary monitor");
-        assert!(h != 0 && w > 0 && hgt > 0 && name.starts_with("\\\\.\\DISPLAY"), "{name}");
-    }
-
-    #[test]
-    fn exe_name_of_self() {
-        let n = process_exe_name(std::process::id()).unwrap();
-        assert!(n.ends_with(".exe"), "{n}");
-        assert!(is_process_alive(std::process::id()));
-        assert!(!is_process_alive(0));
+        assert_eq!(output_dims(1080, 3440, 1936), (1920, 1080));
     }
 
     #[test]

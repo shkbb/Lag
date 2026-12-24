@@ -71,6 +71,29 @@ pub(super) fn bind_controls(ui: &AppWindow, ctx: &Rc<AppCtx>, state: &Rc<RefCell
             });
         }
     });
+    let (st, weak) = (state.clone(), ui.as_weak());
+    ui.global::<SettingsVM>().on_screen_grab(move |i| {
+        if let Some(ui) = weak.upgrade() {
+            st.borrow_mut().grab_screen(i.max(0) as usize);
+            st.borrow().show_screens(&ui);
+        }
+    });
+    let (st, weak) = (state.clone(), ui.as_weak());
+    ui.global::<SettingsVM>().on_screen_drag(move |edges, dx, dy| {
+        if let Some(ui) = weak.upgrade() {
+            st.borrow_mut().drag_screen(edges, dx as f64, dy as f64);
+            st.borrow().show_screens(&ui);
+        }
+    });
+    let (st, c, weak) = (state.clone(), ctx.clone(), ui.as_weak());
+    ui.global::<SettingsVM>().on_screen_drop(move || {
+        if let Some(ui) = weak.upgrade() {
+            let dragged = st.borrow_mut().drop_screen();
+            if let Some(settings) = dragged {
+                save(&ui, &c, &st, "screens", |st| st.settings = settings);
+            }
+        }
+    });
     let (st, c, weak) = (state.clone(), ctx.clone(), ui.as_weak());
     ui.global::<SettingsVM>().on_apply_preset(move |i| {
         if let Some(ui) = weak.upgrade() {
@@ -134,6 +157,7 @@ pub(super) fn bind_controls(ui: &AppWindow, ctx: &Rc<AppCtx>, state: &Rc<RefCell
                     }
                 });
             }
+            other if other.starts_with("screens-") => save(&ui, &c, &st, "screens", |st| st.screen_action(other)),
             "cloud-add-google" => c.cloud().connect(),
             "cloud-add-dropbox" => c.cloud().connect_oauth(lag_cloud::ProviderKind::Dropbox),
             "cloud-add-onedrive" => c.cloud().connect_oauth(lag_cloud::ProviderKind::OneDrive),
@@ -174,7 +198,7 @@ pub(super) fn bind_controls(ui: &AppWindow, ctx: &Rc<AppCtx>, state: &Rc<RefCell
             "logs" => {
                 std::thread::spawn(|| {
                     if let Some(path) = lag_core::filelog::log_directory() {
-                        open_in_explorer(&path, false);
+                        crate::system::open_folder(&path);
                     }
                 });
             }
@@ -182,6 +206,21 @@ pub(super) fn bind_controls(ui: &AppWindow, ctx: &Rc<AppCtx>, state: &Rc<RefCell
                 std::thread::spawn(|| {
                     if let Err(e) = export_diagnostics() {
                         log::warn!("[Settings] diagnostics export failed: {e}");
+                    }
+                });
+            }
+            "erase-stats" => {
+                let sure = st.borrow().erase_asked();
+                if sure {
+                    lag_service::stats::erase();
+                }
+                st.borrow_mut().stats_erase = (!sure).then(std::time::Instant::now);
+                st.borrow().refresh(&ui);
+                // the question goes away by itself
+                let (st, weak) = (st.clone(), ui.as_weak());
+                slint::Timer::single_shot(Duration::from_millis(5100), move || {
+                    if let Some(ui) = weak.upgrade() {
+                        st.borrow().refresh(&ui);
                     }
                 });
             }
@@ -197,7 +236,7 @@ pub(super) fn bind_controls(ui: &AppWindow, ctx: &Rc<AppCtx>, state: &Rc<RefCell
                     }
                 });
             }
-            "save-key" | "screenshot-key" | "pause-key" | "record-key" | "ptt" => {
+            "save-key" | "screenshot-key" | "pause-key" | "record-key" | "strip-key" | "ptt" => {
                 crate::shell::hotkeys::cancel();
                 st.borrow_mut().capture = id.to_string();
                 ui.global::<SettingsVM>().set_capture_id(id.clone());
@@ -259,7 +298,7 @@ fn theme_action(ui: &AppWindow, c: &Rc<AppCtx>, st: &Rc<RefCell<State>>, id: &st
         ("theme-folder", _) => {
             if let Some(dir) = themes::user_dir() {
                 themes::write_reference(&dir);
-                std::thread::spawn(move || open_in_explorer(&dir, false));
+                std::thread::spawn(move || crate::system::open_folder(&dir));
             }
         }
         // how to write a theme in code: API.md (the reference of everything a theme can use)
@@ -267,7 +306,7 @@ fn theme_action(ui: &AppWindow, c: &Rc<AppCtx>, st: &Rc<RefCell<State>>, id: &st
             if let Some(dir) = themes::user_dir() {
                 themes::write_reference(&dir);
                 let file = dir.join("API.md");
-                std::thread::spawn(move || open_in_explorer(&file, true));
+                std::thread::spawn(move || crate::system::show_in_folder(&file));
             }
         }
         ("theme-restart", _) => crate::shell::restart(),

@@ -6,23 +6,31 @@
 //! Commands: size WxH | page settings|library|player|editor | tab N | move X Y | click X Y | down X Y |
 //!           up X Y | scroll X Y DY | wait MS | shot NAME (Slint scene only)
 //!           screen NAME (what is really on screen over the window: native video + overlay windows too)
-//!           editor-clip N | editor-play | editor-crop | editor-rotate | editor-filter N | editor-aspect N
+//!           card-play N (library) | editor-clip N | editor-play | editor-crop | editor-rotate | editor-filter N | editor-aspect N
 //!           editor-addtext | ov-click X Y | ov-dbl X Y | ov-down X Y | ov-move X Y | ov-up X Y (stage coords,
 //!           dispatched to the editor's overlay window) | type TEXT (main window keys) | key esc|enter
 //!           toast | splash | splash-off | hud (the separate windows of the themed UI)
+//!           strip (first: makes the strip over the game; then opens / closes it) | strip-key esc|left|right|up|down|enter
 //!           rec (start/stop recording) | save (save replay) | choose ID N | toggle ID 0|1 | number ID V | tab N
 //!           (settings audit: same paths as the Settings page; the recorder is stopped cleanly at the end)
 //!           hotkeys (start the real global hotkey service in this process) | action ID (Settings button, e.g.
 //!           save-key starts hotkey capture) | sendkey KEY down|up|tap - a REAL OS key via SendInput, limited to
 //!           F13-F24 + left Ctrl/Shift/Alt: keys no app reacts to, so the owner's game/apps are unaffected
+#[cfg(target_os = "linux")]
+#[path = "gpucheck/linux.rs"]
+mod os;
+#[cfg(windows)]
+#[path = "gpucheck/windows.rs"]
+mod os;
+
+use crate::ComponentHandle;
 use crate::{app_ctx, startup, views, AppWindow, MainVM, Page, SettingsVM, Tr};
 use slint::platform::{PointerEventButton, WindowEvent};
-use crate::ComponentHandle;
 use slint::LogicalPosition;
 use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Duration};
 
 thread_local! {
-    static PROBE: RefCell<Option<crate::stall_probe::Probe>> = const { RefCell::new(None) };
+    static PROBE: RefCell<Option<os::Probe>> = const { RefCell::new(None) };
     /// windows a script opened (splash, HUD), kept alive until `splash-off` / the end
     static KEEP: RefCell<Vec<Box<dyn std::any::Any>>> = RefCell::default();
 }
@@ -62,17 +70,14 @@ pub fn run(script: String, dir: String) {
     let weak = ui.as_weak();
     let _keep = ctx.clone();
     // where the UI thread is when it stops drawing (printed at the end)
-    PROBE.with(|p| *p.borrow_mut() = crate::stall_probe::start());
+    PROBE.with(|p| *p.borrow_mut() = os::start());
     slint::Timer::single_shot(Duration::from_millis(1500), move || step(weak, queue, dir));
     let _ = slint::run_event_loop_until_quit();
     // stop a running recording cleanly first: a process killed mid-NVENC once left the driver hung
     crate::views::main_vm::shutdown_recorder();
     HOTKEYS.with(|h| h.borrow_mut().take());
     drop(ui);
-    unsafe {
-        use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-        let _ = TerminateProcess(GetCurrentProcess(), 0);
-    }
+    crate::system::end_process();
 }
 
 fn step(weak: crate::Weak<AppWindow>, queue: Rc<RefCell<VecDeque<String>>>, dir: String) {
@@ -80,7 +85,7 @@ fn step(weak: crate::Weak<AppWindow>, queue: Rc<RefCell<VecDeque<String>>>, dir:
     let Some(line) = queue.borrow_mut().pop_front() else {
         PROBE.with(|p| {
             if let Some(p) = p.borrow().as_ref() {
-                crate::stall_probe::report(p, &dir);
+                os::report(p, &dir);
             }
         });
         let _ = slint::quit_event_loop();
@@ -131,18 +136,22 @@ fn step(weak: crate::Weak<AppWindow>, queue: Rc<RefCell<VecDeque<String>>>, dir:
         "bench-scroll" => {
             let (steps, dy) = (a.get(2).copied().unwrap_or(30.0).max(1.0) as u32, a.get(3).copied().unwrap_or(-120.0));
             crate::shell::autoscroll::reset_bursts();
-            crate::stall_probe::profile(true);
+            os::profile(true);
             for i in 0..steps {
                 let w = weak.clone();
                 slint::Timer::single_shot(Duration::from_millis(16 * u64::from(i)), move || {
                     if let Some(ui) = w.upgrade() {
-                        ui.window().dispatch_event(WindowEvent::PointerScrolled { position: at, delta_x: 0.0, delta_y: dy });
+                        ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                            position: at,
+                            delta_x: 0.0,
+                            delta_y: dy,
+                        });
                     }
                 });
             }
             let total = 16 * u64::from(steps) + 400;
             slint::Timer::single_shot(Duration::from_millis(total), move || {
-                crate::stall_probe::profile(false);
+                os::profile(false);
                 let b = crate::shell::autoscroll::last_burst();
                 match b.stats() {
                     Some((n, avg, p95, max, render)) => println!(
@@ -154,6 +163,7 @@ fn step(weak: crate::Weak<AppWindow>, queue: Rc<RefCell<VecDeque<String>>>, dir:
             });
             delay = total + 100;
         }
+        "card-play" => ui.global::<crate::LibraryVM>().invoke_card_play(a.first().copied().unwrap_or(0.0) as i32),
         "editor-clip" => {
             use slint::Model;
             let vm = ui.global::<crate::EditorVM>();
@@ -183,6 +193,22 @@ fn step(weak: crate::Weak<AppWindow>, queue: Rc<RefCell<VecDeque<String>>>, dir:
                 }
             }
         }),
+        "strip" => {
+            thread_local! { static MADE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) }; }
+            if MADE.with(|m| m.replace(true)) {
+                crate::shell::strip::toggle();
+            } else if let Some(ctx) = CTX.with(|c| c.borrow().clone()) {
+                crate::shell::strip::init(&ui, &ctx);
+            }
+        }
+        "strip-key" => crate::shell::strip::press(match word.as_str() {
+            "left" => slint::platform::Key::LeftArrow.into(),
+            "right" => slint::platform::Key::RightArrow.into(),
+            "up" => slint::platform::Key::UpArrow.into(),
+            "down" => slint::platform::Key::DownArrow.into(),
+            "enter" => slint::platform::Key::Return.into(),
+            _ => slint::platform::Key::Escape.into(),
+        }),
         "hud" => {
             let mut s = startup::load_settings();
             s.overlay_enabled = true;
@@ -193,16 +219,16 @@ fn step(weak: crate::Weak<AppWindow>, queue: Rc<RefCell<VecDeque<String>>>, dir:
         "hotkeys" => HOTKEYS.with(|h| {
             if h.borrow().is_none() {
                 if let Some(ctx) = CTX.with(|c| c.borrow().clone()) {
-                    *h.borrow_mut() = Some(crate::shell::hotkeys::Hotkeys::new(&ui, &ctx));
+                    *h.borrow_mut() = Some(crate::shell::hotkeys::install(&ui, &ctx));
                     println!("hotkeys started");
                 }
             }
         }),
-        "hookprobe" => crate::shell::hotkeys::probe_hook("late"),
+        "hookprobe" => os::probe_hook("late"),
         "action" => ui.global::<SettingsVM>().invoke_action(word.clone().into()),
         "sendkey" => {
             let mode = line.split_whitespace().nth(2).unwrap_or("tap").to_string();
-            match send_key(&word, &mode) {
+            match os::send_key(&word, &mode) {
                 Ok(fg) => println!("sendkey {word} {mode} (foreground: {fg})"),
                 Err(e) => eprintln!("gpu-check: sendkey {word}: {e}"),
             }
@@ -231,7 +257,7 @@ fn step(weak: crate::Weak<AppWindow>, queue: Rc<RefCell<VecDeque<String>>>, dir:
         // theme 0 = light, 1 = dark (same path as Settings > General > Theme)
         "theme" => ui.global::<SettingsVM>().invoke_choose("theme".into(), a.first().copied().unwrap_or(1.0) as i32),
         "ov-click" | "ov-dbl" | "ov-down" | "ov-move" | "ov-up" => {
-            if let Some(ov) = crate::views::editor::overlay_for_checks() {
+            if let Some(ov) = os::editor_overlay() {
                 let w = ov.window();
                 let b = PointerEventButton::Left;
                 let press = |w: &slint::Window| {
@@ -279,11 +305,8 @@ fn step(weak: crate::Weak<AppWindow>, queue: Rc<RefCell<VecDeque<String>>>, dir:
         }
         "screen" => {
             let path = format!("{dir}/{word}.png");
-            match crate::shell::nofocus::hwnd(win).and_then(screen_grab) {
-                Some((w, h, px)) => {
-                    let _ = image::save_buffer(&path, &px, w, h, image::ColorType::Rgba8);
-                    println!("screen {path} {w}x{h}");
-                }
+            match os::screen(win, &path) {
+                Some((w, h)) => println!("screen {path} {w}x{h}"),
                 None => eprintln!("gpu-check: screen grab failed"),
             }
         }
@@ -306,114 +329,5 @@ fn step(weak: crate::Weak<AppWindow>, queue: Rc<RefCell<VecDeque<String>>>, dir:
 
 thread_local! {
     static CTX: RefCell<Option<Rc<app_ctx::AppCtx>>> = const { RefCell::new(None) };
-    static HOTKEYS: RefCell<Option<crate::shell::hotkeys::Hotkeys>> = const { RefCell::new(None) };
-}
-
-/// One real key event through SendInput. Only F13-F24 and the left modifiers: no application binds those,
-/// so injecting them while the owner plays changes nothing outside Lag. Returns the foreground process name.
-fn send_key(key: &str, mode: &str) -> Result<String, String> {
-    use windows::Win32::UI::Input::KeyboardAndMouse::*;
-    let vk: u16 = match key.to_ascii_uppercase().as_str() {
-        "LCTRL" => 0xA2,
-        "LSHIFT" => 0xA0,
-        "LALT" => 0xA4,
-        k => match k.strip_prefix('F').and_then(|n| n.parse::<u16>().ok()) {
-            Some(n @ 13..=24) => 0x70 + n - 1,
-            _ => return Err("only F13-F24, LCTRL, LSHIFT, LALT are allowed".into()),
-        },
-    };
-    let ev = |up: bool| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 {
-            ki: KEYBDINPUT {
-                wVk: VIRTUAL_KEY(vk),
-                wScan: 0,
-                dwFlags: if up { KEYEVENTF_KEYUP } else { KEYBD_EVENT_FLAGS(0) },
-                time: 0,
-                dwExtraInfo: 0,
-            },
-        },
-    };
-    let inputs: Vec<INPUT> = match mode {
-        "down" => vec![ev(false)],
-        "up" => vec![ev(true)],
-        _ => vec![ev(false), ev(true)],
-    };
-    // from a worker thread, like a real keyboard: the UI thread keeps pumping while the hook chain runs
-    let sent = std::thread::spawn(move || unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) })
-        .join()
-        .unwrap_or(0);
-    let inputs_len = if mode == "down" || mode == "up" { 1 } else { 2 };
-    if sent as usize != inputs_len {
-        return Err(format!("SendInput sent {sent}/{inputs_len}"));
-    }
-    Ok(foreground_process())
-}
-
-fn foreground_process() -> String {
-    use windows::Win32::System::Threading::*;
-    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
-    unsafe {
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
-        let Ok(h) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return format!("pid {pid}") };
-        let mut buf = [0u16; 512];
-        let mut len = buf.len() as u32;
-        let name =
-            if QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len)
-                .is_ok()
-            {
-                String::from_utf16_lossy(&buf[..len as usize]).rsplit(['\\', '/']).next().unwrap_or("").to_string()
-            } else {
-                format!("pid {pid}")
-            };
-        let _ = windows::Win32::Foundation::CloseHandle(h);
-        name
-    }
-}
-
-/// What the user sees over `hwnd`'s rect right now (screen DC copy): includes child/owned native windows.
-fn screen_grab(hwnd: windows::Win32::Foundation::HWND) -> Option<(u32, u32, Vec<u8>)> {
-    use windows::Win32::Foundation::RECT;
-    use windows::Win32::Graphics::Gdi::*;
-    use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
-    unsafe {
-        let mut r = RECT::default();
-        GetWindowRect(hwnd, &mut r).ok()?;
-        let (w, h) = (r.right - r.left, r.bottom - r.top);
-        if w <= 0 || h <= 0 {
-            return None;
-        }
-        let screen = GetDC(None);
-        let mem = CreateCompatibleDC(Some(screen));
-        let bmp = CreateCompatibleBitmap(screen, w, h);
-        let old = SelectObject(mem, bmp.into());
-        let ok = BitBlt(mem, 0, 0, w, h, Some(screen), r.left, r.top, SRCCOPY).is_ok();
-        let mut info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut px = vec![0u8; (w * h * 4) as usize];
-        let lines = GetDIBits(mem, bmp, 0, h as u32, Some(px.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
-        SelectObject(mem, old);
-        let _ = DeleteObject(bmp.into());
-        let _ = DeleteDC(mem);
-        ReleaseDC(None, screen);
-        if !ok || lines == 0 {
-            return None;
-        }
-        for c in px.as_chunks_mut::<4>().0 {
-            c.swap(0, 2); // BGRA -> RGBA
-            c[3] = 255;
-        }
-        Some((w as u32, h as u32, px))
-    }
+    static HOTKEYS: RefCell<Option<Rc<crate::shell::hotkeys::Hotkeys>>> = const { RefCell::new(None) };
 }

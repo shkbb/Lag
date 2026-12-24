@@ -7,8 +7,34 @@ use std::{
     io::Cursor,
     rc::{Rc, Weak},
 };
-use tray_icon::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
+#[cfg(windows)]
+#[path = "tray/windows.rs"]
+mod os;
+#[cfg(target_os = "linux")]
+#[path = "tray/linux.rs"]
+mod os;
+
+/// What the user did with the icon.
+#[allow(dead_code)] // each system has its own half
+pub(super) enum Event {
+    Open,
+    /// The menu was asked for at this place of the screen (Windows; a Linux desktop shows the menu itself).
+    Menu(i32, i32),
+    /// An entry of a menu the desktop shows: its action (`act`).
+    Act(i32),
+}
+/// One entry of the menu, for a desktop that draws it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Item {
+    pub action: i32,
+    pub label: String,
+    pub enabled: bool,
+}
+
+/// An entry of the menu, on the UI thread.
+type Act = Rc<dyn Fn(i32)>;
+thread_local! { static ACT: RefCell<Option<Act>> = const { RefCell::new(None) }; }
 thread_local! { static CONTEXT: RefCell<Weak<AppCtx>> = const { RefCell::new(Weak::new()) }; }
 pub(super) fn flush_settings() {
     CONTEXT.with(|c| {
@@ -19,8 +45,8 @@ pub(super) fn flush_settings() {
 }
 
 pub struct Tray {
-    _icon: Rc<TrayIcon>,
-    _menu: TrayMenuWindow,
+    _icon: Rc<os::Icon>,
+    _menu: Option<TrayMenuWindow>,
 }
 
 /// Which drawing of the app icon the current theme uses (tools/make_theme_icons.py makes the variants).
@@ -28,15 +54,15 @@ pub struct Tray {
 pub(crate) enum IconStyle {
     Dark,
     Light,
-    /// GTA VI theme: violet tile, sunset-gradient mark (owner, 2026-11-18).
-    Gta,
+    /// Winter theme: a night-blue tile, a mark of ice.
+    Winter,
 }
 
 impl IconStyle {
     /// The style for the main window's resolved theme ("system" included).
     pub(crate) fn of(ui: &AppWindow) -> Self {
-        if ui.get_is_gta_theme() {
-            Self::Gta
+        if ui.get_is_winter_theme() {
+            Self::Winter
         } else if ui.get_is_dark_theme() {
             Self::Dark
         } else {
@@ -52,7 +78,7 @@ pub(crate) fn themed_icon_rgba(style: IconStyle, size: u32) -> Option<(Vec<u8>, 
     let bytes: &[u8] = match style {
         IconStyle::Dark => include_bytes!("../../../../../InstantReplay/Assets/icon.ico"),
         IconStyle::Light => include_bytes!("../../assets/icon-light.ico"),
-        IconStyle::Gta => include_bytes!("../../assets/icon-gta.ico"),
+        IconStyle::Winter => include_bytes!("../../assets/icon-winter.ico"),
     };
     let dir = ico::IconDir::read(Cursor::new(bytes)).ok()?;
     let entry = dir
@@ -65,97 +91,46 @@ pub(crate) fn themed_icon_rgba(style: IconStyle, size: u32) -> Option<(Vec<u8>, 
     Some((image.rgba_data().to_vec(), image.width(), image.height()))
 }
 
-fn themed_icon(style: IconStyle) -> Option<tray_icon::Icon> {
-    let (rgba, w, h) = themed_icon_rgba(style, 32)?;
-    tray_icon::Icon::from_rgba(rgba, w, h).ok()
-}
-
-thread_local! { static WINDOW_ICONS: std::cell::Cell<[isize; 2]> = const { std::cell::Cell::new([0, 0]) }; }
-
-/// Taskbar / Alt+Tab / title icons of the main window for the theme (WM_SETICON small + big, each from its own
-/// .ico entry). Returns false while the window has no HWND yet.
-pub(crate) fn apply_window_icon(ui: &AppWindow, style: IconStyle) -> bool {
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        DestroyIcon, GetSystemMetrics, SendMessageW, HICON, ICON_BIG, ICON_SMALL, SM_CXICON, SM_CXSMICON, WM_SETICON,
-    };
-    let Some(hwnd) = super::nofocus::hwnd(ui.window()) else { return false };
-    let small = unsafe { GetSystemMetrics(SM_CXSMICON) }.max(16) as u32;
-    let big = unsafe { GetSystemMetrics(SM_CXICON) }.max(32) as u32;
-    let make = |size: u32| themed_icon_rgba(style, size).and_then(|(px, w, h)| hicon_from_rgba(&px, w, h));
-    let (Some(s), Some(b)) = (make(small), make(big)) else { return false };
-    unsafe {
-        let _ = SendMessageW(hwnd, WM_SETICON, Some(WPARAM(ICON_SMALL as usize)), Some(LPARAM(s.0 as isize)));
-        let _ = SendMessageW(hwnd, WM_SETICON, Some(WPARAM(ICON_BIG as usize)), Some(LPARAM(b.0 as isize)));
-    }
-    let old = WINDOW_ICONS.with(|c| c.replace([s.0 as isize, b.0 as isize]));
-    for h in old {
-        if h != 0 {
-            unsafe {
-                let _ = DestroyIcon(HICON(h as *mut _));
-            }
-        }
-    }
-    true
-}
-
-fn hicon_from_rgba(rgba: &[u8], w: u32, h: u32) -> Option<windows::Win32::UI::WindowsAndMessaging::HICON> {
-    use windows::Win32::Graphics::Gdi::{
-        CreateBitmap, CreateDIBSection, DeleteObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
-    };
-    use windows::Win32::UI::WindowsAndMessaging::{CreateIconIndirect, ICONINFO};
-    if rgba.len() < (w * h * 4) as usize {
-        return None;
-    }
-    unsafe {
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w as i32,
-                biHeight: -(h as i32),
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits: *mut std::ffi::c_void = std::ptr::null_mut();
-        let color = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0).ok()?;
-        if bits.is_null() {
-            let _ = DeleteObject(HGDIOBJ(color.0));
-            return None;
-        }
-        let dst = std::slice::from_raw_parts_mut(bits as *mut u8, (w * h * 4) as usize);
-        for (d, s) in dst.as_chunks_mut::<4>().0.iter_mut().zip(rgba.as_chunks::<4>().0) {
-            d[0] = s[2];
-            d[1] = s[1];
-            d[2] = s[0];
-            d[3] = s[3];
-        }
-        let mask = CreateBitmap(w as i32, h as i32, 1, 1, None);
-        let ii = ICONINFO { fIcon: true.into(), xHotspot: 0, yHotspot: 0, hbmMask: mask, hbmColor: color };
-        let icon = CreateIconIndirect(&ii).ok();
-        let _ = DeleteObject(HGDIOBJ(color.0));
-        let _ = DeleteObject(HGDIOBJ(mask.0));
-        icon
-    }
-}
 impl Tray {
     pub fn new(ui: &AppWindow, ctx: &Rc<AppCtx>) -> Result<Self, Box<dyn std::error::Error>> {
         CONTEXT.with(|c| *c.borrow_mut() = Rc::downgrade(ctx));
         let style = IconStyle::of(ui);
-        let icon = match themed_icon(style) {
-            Some(i) => i,
-            None => {
-                let ico =
-                    ico::IconDir::read(Cursor::new(include_bytes!("../../../../../InstantReplay/Assets/icon.ico")))?;
-                let entry = ico.entries().iter().min_by_key(|e| e.width().abs_diff(32)).ok_or("empty tray icon")?;
-                let image = entry.decode()?;
-                tray_icon::Icon::from_rgba(image.rgba_data().to_vec(), image.width(), image.height())?
-            }
+        // a desktop that draws the menu itself needs no window for it: even hidden, GNOME would list it
+        let menu = cfg!(windows).then(TrayMenuWindow::new).transpose()?;
+        let menu_weak = menu.as_ref().map(|m| m.as_weak());
+        let act: Act = {
+            let (weak, ctx) = (ui.as_weak(), ctx.clone());
+            Rc::new(move |action| {
+                if let Some(ui) = weak.upgrade() {
+                    activate(&ui, &ctx, action);
+                }
+            })
         };
-        let icon = Rc::new(TrayIconBuilder::new().with_tooltip("Lag").with_icon(icon).build()?);
+        ACT.set(Some(act.clone()));
+        let icon = {
+            let (weak, menu_w) = (ui.as_weak(), menu_weak.clone());
+            Rc::new(os::Icon::new(style, move |event| {
+                let (weak, menu_w) = (weak.clone(), menu_w.clone());
+                let _ = slint::invoke_from_event_loop(move || match event {
+                    Event::Open => {
+                        if let Some(ui) = weak.upgrade() {
+                            ui.global::<MainVM>().invoke_show_main_window();
+                        }
+                    }
+                    Event::Menu(x, y) => {
+                        if let (Some(m), Some(ui)) = (menu_w.and_then(|m| m.upgrade()), weak.upgrade()) {
+                            sync_recording(&m, &ui);
+                            os::show_menu_at(&m, x, y);
+                        }
+                    }
+                    Event::Act(action) => {
+                        if let Some(act) = ACT.with_borrow(Clone::clone) {
+                            act(action);
+                        }
+                    }
+                });
+            })?)
+        };
         // Tray + window icons follow the RESOLVED theme. Owner, 2026-11-17: with "System" the icon stayed light -
         // the theme was read once at startup, before the window knew the Windows theme. A 1 s watcher keeps both
         // icons on the current theme (also when Windows itself switches light/dark), and retries the window icon
@@ -169,21 +144,19 @@ impl Tray {
                 let (Some(ui), Some(tray)) = (ui_w.upgrade(), tray_w.upgrade()) else { return };
                 let style = IconStyle::of(&ui);
                 // the taskbar button (from the Start-menu shortcut); the worker skips a style already applied
+                #[cfg(windows)]
                 super::shortcut_icon::follow(style);
-                if style != icon_style.get() {
-                    if let Some(i) = themed_icon(style) {
-                        let _ = tray.set_icon(Some(i));
-                        icon_style.set(style);
-                    }
+                if style != icon_style.get() && tray.set_style(style) {
+                    icon_style.set(style);
                 }
-                if window_style.get() != Some(style) && apply_window_icon(&ui, style) {
+                tray.set_items(items(&ui));
+                if window_style.get() != Some(style) && super::frame::set_icon(&ui, style) {
                     window_style.set(Some(style));
                 }
             })
         };
-        let menu = TrayMenuWindow::new()?;
         {
-            let menu_w = menu.as_weak();
+            let menu_w = menu_weak.clone();
             let weak = ui.as_weak();
             let watch = Rc::new(slint::Timer::default());
             let keep = watch.clone();
@@ -191,7 +164,7 @@ impl Tray {
             watch.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(1), move || {
                 let _ = &keep;
                 tick();
-                if let (Some(m), Some(ui)) = (menu_w.upgrade(), weak.upgrade()) {
+                if let (Some(m), Some(ui)) = (menu_w.as_ref().and_then(|m| m.upgrade()), weak.upgrade()) {
                     if m.window().is_visible() {
                         sync_recording(&m, &ui);
                     }
@@ -200,41 +173,17 @@ impl Tray {
             sync_icons();
         }
 
-        menu.global::<Tr>().on_t(|key, _rev| lag_core::i18n::tr(&key).into());
-        menu.set_theme_mode(ctx.settings().theme.as_deref().unwrap_or("dark").into());
-        menu.set_custom_theme(crate::themes::active() != crate::themes::BUILTIN);
-        {
-            let ctx = ctx.clone();
-            let weak = ui.as_weak();
+        if let Some(menu) = &menu {
+            menu.global::<Tr>().on_t(|key, _rev| lag_core::i18n::tr(&key).into());
+            menu.set_theme_mode(ctx.settings().theme.as_deref().unwrap_or("dark").into());
+            menu.set_custom_theme(crate::themes::active() != crate::themes::BUILTIN);
             let menu_w = menu.as_weak();
             menu.on_activate(move |action| {
                 if let Some(m) = menu_w.upgrade() {
                     let _ = m.hide();
                 }
-                let Some(ui) = weak.upgrade() else { return };
-                let vm = ui.global::<MainVM>();
-                match action {
-                    0 => vm.invoke_save_replay(),
-                    1 => {
-                        vm.invoke_navigate(Page::Library);
-                        vm.invoke_show_main_window();
-                    }
-                    2 => vm.invoke_show_main_window(),
-                    3 => super::exit(),
-                    4 => {
-                        ctx.update_settings(|s| s.ui_theme = None);
-                        ctx.flush_settings();
-                        super::restart();
-                    }
-                    // A hotkey may have changed the state while the menu was open.
-                    5 | 6 if !vm.get_is_starting() && vm.get_is_recording() == (action == 6) => {
-                        vm.invoke_toggle_recording();
-                    }
-                    _ => {}
-                }
+                act(action);
             });
-        }
-        {
             // close on focus loss, like any menu
             use slint::winit_030::{winit, EventResult, WinitWindowAccessor};
             let menu_w = menu.as_weak();
@@ -248,37 +197,12 @@ impl Tray {
             });
         }
 
-        let weak = ui.as_weak();
-        let menu_w = menu.as_weak();
-        TrayIconEvent::set_event_handler(Some(move |event| {
-            let TrayIconEvent::Click { button, button_state: MouseButtonState::Up, position, .. } = event else {
-                return;
-            };
-            let weak = weak.clone();
-            let menu_w = menu_w.clone();
-            let _ = slint::invoke_from_event_loop(move || match button {
-                MouseButton::Left => {
-                    if let Some(ui) = weak.upgrade() {
-                        ui.global::<MainVM>().invoke_show_main_window();
-                    }
-                }
-                MouseButton::Right => {
-                    if let (Some(m), Some(ui)) = (menu_w.upgrade(), weak.upgrade()) {
-                        sync_recording(&m, &ui);
-                        show_menu_at(&m, position.x as i32, position.y as i32);
-                    }
-                }
-                _ => {}
-            });
-        }));
-
         let language = RefCell::new(ctx.settings().language);
-        let menu_w = menu.as_weak();
         ctx.on_settings_changed(move |s| {
             // the main window resolves the theme ("system" included) once its theme-mode property is updated
             let sync_icons = sync_icons.clone();
             slint::Timer::single_shot(std::time::Duration::from_millis(50), move || sync_icons());
-            if let Some(m) = menu_w.upgrade() {
+            if let Some(m) = menu_weak.as_ref().and_then(|m| m.upgrade()) {
                 m.set_theme_mode(s.theme.as_deref().unwrap_or("dark").into());
                 if *language.borrow() != s.language {
                     *language.borrow_mut() = s.language.clone();
@@ -292,48 +216,64 @@ impl Tray {
     }
 }
 
+fn activate(ui: &AppWindow, ctx: &Rc<AppCtx>, action: i32) {
+    let vm = ui.global::<MainVM>();
+    match action {
+        0 => vm.invoke_save_replay(),
+        1 => {
+            vm.invoke_navigate(Page::Library);
+            vm.invoke_show_main_window();
+        }
+        2 => vm.invoke_show_main_window(),
+        3 => super::exit(),
+        4 => {
+            ctx.update_settings(|s| s.ui_theme = None);
+            ctx.flush_settings();
+            super::restart();
+        }
+        // A hotkey may have changed the state while the menu was open.
+        5 | 6 if !vm.get_is_starting() && vm.get_is_recording() == (action == 6) => {
+            vm.invoke_toggle_recording();
+        }
+        _ => {}
+    }
+}
 fn sync_recording(menu: &TrayMenuWindow, ui: &AppWindow) {
     let vm = ui.global::<MainVM>();
     menu.set_recording(vm.get_is_recording());
     menu.set_starting(vm.get_is_starting());
 }
 
-/// Opens the menu with its bottom-right corner at the cursor (above the taskbar), kept inside the work area,
-/// and gives it focus so a click anywhere else closes it.
-fn show_menu_at(menu: &TrayMenuWindow, x: i32, y: i32) {
-    // shown first so its size is known; repositioned in the same turn, before the first frame is presented
-    let _ = menu.show();
-    unsafe {
-        use windows::Win32::Foundation::POINT;
-        use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
-        use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-        let mon = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
-        let (mut dx, mut dy) = (96u32, 96u32);
-        let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
-        let scale = dx as f32 / 96.0;
-        let size = menu.window().size();
-        let logical = size.to_logical(menu.window().scale_factor());
-        let w = (logical.width * scale) as i32;
-        let h = (logical.height * scale) as i32;
-        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let (mut px, mut py) = (x - w, y - h);
-        if GetMonitorInfoW(mon, &mut info).as_bool() {
-            let r = info.rcWork;
-            px = px.clamp(r.left, (r.right - w).max(r.left));
-            py = py.clamp(r.top, (r.bottom - h).max(r.top));
-        }
-        menu.window().set_position(slint::PhysicalPosition::new(px, py));
+/// The entries of ui/tray_menu.slint, for a desktop that draws the menu itself.
+fn items(ui: &AppWindow) -> Vec<Item> {
+    let vm = ui.global::<MainVM>();
+    let (recording, starting) = (vm.get_is_recording(), vm.get_is_starting());
+    let record = match (starting, recording) {
+        (true, _) => "Status_Starting",
+        (_, true) => "Btn_StopRecording",
+        _ => "Btn_StartRecording",
+    };
+    let mut items = vec![
+        (if recording { 6 } else { 5 }, record),
+        (0, "Tray_SaveReplay"),
+        (1, "Tray_OpenLibrary"),
+        (2, "Tray_Open"),
+    ];
+    if crate::themes::active() != crate::themes::BUILTIN {
+        items.push((4, "Tray_DefaultUi"));
     }
-    if let Some(hwnd) = super::nofocus::hwnd(menu.window()) {
-        unsafe {
-            let _ = windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow(hwnd);
-        }
-    }
+    items.push((3, "Tray_Exit"));
+    let label = |key| lag_core::i18n::tr(key).into();
+    items
+        .into_iter()
+        .map(|(action, key)| Item { action, label: label(key), enabled: !starting || action != 5 })
+        .collect()
 }
 
 impl Drop for Tray {
     fn drop(&mut self) {
-        TrayIconEvent::set_event_handler(None::<fn(TrayIconEvent)>);
-        let _ = self._menu.hide();
+        if let Some(menu) = &self._menu {
+            let _ = menu.hide();
+        }
     }
 }

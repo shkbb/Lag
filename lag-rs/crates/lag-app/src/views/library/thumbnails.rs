@@ -1,14 +1,15 @@
 //! Phase 2: durations and FFmpeg thumbnails filled in on worker threads behind the visible library.
 
 use super::{scan::*, state::*, storage::*};
+use crate::{
+    services::ffmpeg::{is_hdr, resolve_tool, still_filter},
+    system,
+};
 use image::imageops::FilterType;
 use lag_core::metadata::ClipMetadataStore;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::cell::RefCell;
-use std::os::windows::fs::MetadataExt;
-use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -19,7 +20,6 @@ use std::sync::{Arc, Mutex};
 /// tried again.
 pub(super) mod unreadable {
     use std::collections::HashSet;
-    use std::os::windows::fs::MetadataExt;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
 
@@ -28,7 +28,7 @@ pub(super) mod unreadable {
 
     fn key(file: &Path) -> Option<String> {
         let m = std::fs::metadata(file).ok()?;
-        Some(format!("{}|{}|{}", file.display().to_string().to_lowercase(), m.len(), m.last_write_time()))
+        Some(format!("{}|{}|{}", file.display().to_string().to_lowercase(), m.len(), crate::system::written_at(&m)))
     }
 
     fn with<T>(cache_dir: &Path, f: impl FnOnce(&mut HashSet<String>) -> T) -> T {
@@ -76,9 +76,7 @@ pub(super) mod unreadable {
 }
 
 pub(super) fn probe_duration_secs(file_path: &str) -> Option<f64> {
-    let ffprobe = crate::services::ffmpeg::resolve_tool("ffprobe.exe");
-    let out = Command::new(&ffprobe)
-        .creation_flags(crate::services::ffmpeg::CREATE_NO_WINDOW)
+    let out = system::quiet(resolve_tool("ffprobe"))
         .args([
             "-v",
             "error",
@@ -118,11 +116,9 @@ pub(super) fn generate_video_thumbnail(file_path: &str, thumb_path: &Path, durat
     if let Some(parent) = thumb_path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
-    let ffmpeg = crate::services::ffmpeg::resolve_tool("ffmpeg.exe");
     let ss = if duration_secs > 3.0 { "00:00:02" } else { "00:00:00" };
     let thumb_str = thumb_path.to_string_lossy();
-    let out = Command::new(&ffmpeg)
-        .creation_flags(crate::services::ffmpeg::CREATE_NO_WINDOW)
+    let out = system::quiet(resolve_tool("ffmpeg"))
         .args([
             "-ss",
             ss,
@@ -135,7 +131,7 @@ pub(super) fn generate_video_thumbnail(file_path: &str, thumb_path: &Path, durat
             "-vframes",
             "1",
             "-vf",
-            &thumbnail_filter(),
+            &still_filter(&thumbnail_filter(), is_hdr(file_path)),
             "-q:v",
             "3",
             "-y",
@@ -275,7 +271,7 @@ pub(super) fn hydrate_single_clip(
         }
 
         let needs_regen = match (std::fs::metadata(thumb_path), std::fs::metadata(src_path)) {
-            (Ok(tm), Ok(sm)) => tm.last_write_time() < sm.last_write_time() || is_legacy_thumbnail(thumb_path),
+            (Ok(tm), Ok(sm)) => system::written_at(&tm) < system::written_at(&sm) || is_legacy_thumbnail(thumb_path),
             (Err(_), _) => true,
             _ => false,
         };

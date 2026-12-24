@@ -213,6 +213,10 @@ impl Snapshot {
         let win = ui.window();
         // `splash`: Lag's startup splash in its update state, drawn over the page (top-left, 300x340)
         let mut splash: Option<crate::SplashWindow> = None;
+        // `strip STATE THEME`: the strip over the game (idle, starting, recording, saving, saved, muted)
+        let mut strip: Option<crate::GameStripWindow> = None;
+        let mut toast: Option<crate::ToastWindow> = None;
+        let mut hud: Option<crate::StatsHud> = None;
         let num = |a: &[&str], i: usize| -> f32 { a.get(i).and_then(|v| v.parse().ok()).unwrap_or(0.0) };
         for (ln, line) in text.lines().enumerate() {
             let line = line.split('#').next().unwrap_or("").trim();
@@ -326,6 +330,51 @@ impl Snapshot {
                         }
                         let _ = sp.show();
                         splash = Some(sp);
+                    }
+                }
+                "strip" => {
+                    let state = a.first().copied().unwrap_or("recording");
+                    strip = crate::shell::strip::demo(state, a.get(1).copied().unwrap_or("dark"));
+                }
+                // toast KEY ICON ACCENT THEME [SUBTITLE]: a notification; hud THEME: the numbers over a game
+                "toast" => {
+                    if let Ok(w) = crate::ToastWindow::new() {
+                        w.set_theme_mode(a.get(3).copied().unwrap_or("dark").into());
+                        w.set_heading(lag_core::i18n::tr(a.first().copied().unwrap_or("")).into());
+                        w.set_glyph(a.get(1).copied().unwrap_or("check-circle").into());
+                        w.set_accent(a.get(2).copied().unwrap_or("Accent").into());
+                        w.set_subtitle(a.get(4..).map(|s| s.join(" ")).unwrap_or_default().into());
+                        w.set_shown(true);
+                        let _ = w.show();
+                        toast = Some(w);
+                    }
+                }
+                "hud" => {
+                    if let Ok(w) = crate::StatsHud::new() {
+                        w.set_theme_mode(a.first().copied().unwrap_or("dark").into());
+                        w.set_stats_text("120 FPS   CPU 20%   GPU 63%   RAM 8.0/16.0 GB".into());
+                        let _ = w.show();
+                        hud = Some(w);
+                    }
+                }
+                "toast-off" => {
+                    if let Some(w) = toast.take() {
+                        let _ = w.hide();
+                    }
+                }
+                "hud-off" => {
+                    if let Some(w) = hud.take() {
+                        let _ = w.hide();
+                    }
+                }
+                "strip-tile" => {
+                    if let Some(w) = &strip {
+                        w.set_current(num(&a, 0) as i32);
+                    }
+                }
+                "strip-off" => {
+                    if let Some(w) = strip.take() {
+                        let _ = w.hide();
                     }
                 }
                 "splash-off" => {

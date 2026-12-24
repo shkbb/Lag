@@ -137,8 +137,8 @@ fn main() {
     eprintln!("save took {:?}", t.elapsed());
     engine.stop();
     match clip {
-        Some(p) => println!("{p}"),
-        None => {
+        Ok(p) => println!("{p}"),
+        Err(_) => {
             eprintln!("no clip saved");
             std::process::exit(1);
         }

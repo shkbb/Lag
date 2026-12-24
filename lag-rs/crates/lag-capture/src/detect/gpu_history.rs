@@ -1,7 +1,6 @@
 //! Sustained GPU load per process. A game keeps the 3D engine busy all the time; an app (ChatGPT, Discord, a
 //! browser) spikes it for a moment while something animates. One sample above the threshold made such an app
 //! look like a game, so a load counts only when it held over most of the last few samples (one every ~2 s).
-use crate::overlay::gpu_usage::GpuUsageProbe;
 use std::collections::{HashMap, VecDeque};
 
 /// 3D engine utilisation (%) a game keeps up.
@@ -34,16 +33,13 @@ impl LoadWindow {
 
 #[derive(Default)]
 pub(super) struct GpuHistory {
-    probe: GpuUsageProbe,
     loads: HashMap<u32, LoadWindow>,
 }
 
 impl GpuHistory {
     /// One sample for every process: a process the counter no longer lists counts as idle, and a process
     /// idle for a whole window is forgotten.
-    pub(super) fn sample(&mut self) {
-        self.probe.sample();
-        let current = self.probe.loads();
+    pub(super) fn push(&mut self, current: &HashMap<u32, f64>) {
         for (pid, window) in self.loads.iter_mut() {
             window.push(current.get(pid).copied().unwrap_or(0.0));
         }

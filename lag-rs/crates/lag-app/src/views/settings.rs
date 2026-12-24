@@ -6,12 +6,11 @@
 //! settings file against the hardware), `rows` (row builders), `state` (the page state and the rows of every
 //! tab), `edit` (what each control changes, presets, restart-required), `appearance` (theme, language flags),
 //! `audio_monitor` (input level meter / hear yourself), `os` (folder dialog, Explorer, diagnostics zip),
-//! `cloud` (the cloud rows of the Library tab and what they change).
+//! `screens` (several screens in one video and their layout), `cloud` (the cloud rows of the Library tab and what they change).
 //! This file wires the page (`init`) and hotkey capture.
 
 use crate::{app_ctx::AppCtx, AppWindow, MainVM, Page, SettingsVM};
 use lag_core::{
-    hardware::{self, MicrophoneInfo},
     i18n,
     presets::{self},
 };
@@ -29,10 +28,12 @@ mod audio_monitor;
 mod bind;
 mod cloud;
 mod devices;
+pub(crate) use devices::{microphones, outputs};
 mod edit;
 mod normalize;
 pub(crate) mod os;
 mod rows;
+mod screens;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -133,6 +134,10 @@ fn finish_capture(ui: &AppWindow, ctx: &Rc<AppCtx>, state: &Rc<RefCell<State>>, 
             "record-key" => {
                 s.record_key = Some(key);
                 s.record_modifiers = Some(mods);
+            }
+            "strip-key" => {
+                s.strip_key = Some(key);
+                s.strip_modifiers = Some(mods);
             }
             "ptt" => s.ptt_key = Some(key),
             _ => {}

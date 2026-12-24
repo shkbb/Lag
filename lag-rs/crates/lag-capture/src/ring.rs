@@ -43,7 +43,6 @@ pub struct PacketRing {
     inner: Mutex<Inner>,
 }
 
-#[cfg(any(windows, test))]
 fn replay_budget(value: &str) -> Option<usize> {
     let mib = value.trim().parse::<usize>().ok()?;
     (32..=65536).contains(&mib).then_some(mib)?.checked_mul(1024 * 1024)
@@ -64,7 +63,6 @@ impl PacketRing {
         }
     }
 
-    #[cfg(windows)]
     pub(crate) fn live_video(buffer_seconds: f64) -> Self {
         let mut ring = Self::new(buffer_seconds);
         if let Ok(value) = std::env::var("LAG_REPLAY_MIB") {
@@ -79,7 +77,6 @@ impl PacketRing {
     }
 
     // Stitching old footage after trimming the live head would silently skip time.
-    #[cfg(any(windows, test))]
     pub(crate) fn can_prepend(&self) -> bool {
         self.max_bytes == usize::MAX || self.lock().head_seq == 0
     }

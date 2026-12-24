@@ -1,6 +1,6 @@
 //! Mirrors ViewModels/PlayerViewModel.cs, Views/PlayerView.axaml.cs and Services/VlcEngine.cs.
 //! Player v2 (`docs/PLAYER_DESIGN.md`): native child HWND (`wid`) + owned non-activating transparent
-//! Slint overlay (`ui/player_overlay.slint`).
+//! Slint overlay (`ui/player_overlay.slint`). On Linux both are part of the page (`host/linux.rs`).
 //!
 //! Modules: `globals` (UI-thread state shared with other pages: cursor hiding, the area covered by floating
 //! UI, the fullscreen fade), `worker` (the mpv control thread and its commands), `session` (playback state),
@@ -9,8 +9,8 @@
 
 use crate::services::AppCtxPlaybackExt;
 use crate::shell::nofocus;
-use crate::{app_ctx::AppCtx, AppWindow, MainVM, Page, PlayerOverlayVM, PlayerVM, Tr};
 use crate::ComponentHandle;
+use crate::{app_ctx::AppCtx, AppWindow, MainVM, Page, PlayerVM};
 use slint::Model;
 use std::{
     cell::{Cell, RefCell},
@@ -21,10 +21,6 @@ use std::{
         mpsc, Arc,
     },
     time::{Duration, Instant},
-};
-use windows::Win32::{
-    Foundation::{POINT, RECT},
-    UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect},
 };
 
 mod bind;
@@ -39,8 +35,10 @@ mod tick;
 mod worker;
 
 use bind::*;
+#[cfg(windows)]
+pub(crate) use globals::occluder_rect;
 use globals::*;
-pub(crate) use globals::{mark_scripted_input, occluder_rect, toggle_fullscreen_with_fade};
+pub(crate) use globals::{mark_scripted_input, toggle_fullscreen_with_fade};
 use host::*;
 use page::*;
 use session::*;

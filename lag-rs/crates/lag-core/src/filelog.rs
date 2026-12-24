@@ -33,18 +33,12 @@ pub struct SessionInfo {
 }
 impl Default for SessionInfo {
     fn default() -> Self {
-        use windows::core::w;
-        let build = crate::hardware::registry_string(
-            w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"),
-            w!("CurrentBuildNumber"),
-        )
-        .unwrap_or_else(|| "?".into());
         Self {
             version: env!("CARGO_PKG_VERSION").into(),
-            os: format!("Microsoft Windows NT 10.0.{build}.0"),
+            os: crate::hardware::os_name(),
             is_64_bit: cfg!(target_pointer_width = "64"),
             runtime: "Rust".into(),
-            machine: std::env::var("COMPUTERNAME").unwrap_or_else(|_| "?".into()),
+            machine: crate::hardware::machine_name().unwrap_or_else(|| "?".into()),
         }
     }
 }
@@ -165,7 +159,9 @@ impl FileLog {
 }
 impl Log for FileLog {
     fn enabled(&self, m: &Metadata<'_>) -> bool {
-        m.level() <= self.shared.level
+        // libraries only tell what matters: on Linux the window library alone would write hundreds of lines a second
+        let own = m.target().get(..3).is_some_and(|t| t.eq_ignore_ascii_case("lag"));
+        m.level() <= self.shared.level && (own || m.level() <= log::Level::Info)
     }
     fn log(&self, r: &Record<'_>) {
         if self.enabled(r.metadata()) {

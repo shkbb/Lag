@@ -1,0 +1,60 @@
+# Lag as one file for any distribution that has Flatpak (tools/package-flatpak.sh). For the releases on GitHub: it takes
+# the finished build. Flathub wants everything built from source there, and a manifest written by a person.
+id: io.github.shkbb.Lag
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: lag
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --socket=pulseaudio
+  # the video encoder and the camera
+  - --device=all
+  # the lists of microphones and outputs
+  - --filesystem=xdg-run/pipewire-0
+  - --filesystem=xdg-videos
+  - --filesystem=xdg-pictures
+  # desktops that name no folders of the user
+  - --filesystem=~/Videos
+  - --filesystem=~/Pictures
+  - --filesystem=xdg-documents/Lag:create
+  # the tray, the passwords of the clouds, "show in folder"
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.freedesktop.FileManager1
+cleanup: [/include, /lib/pkgconfig, /share/man, '*.a', '*.la']
+modules:
+  - name: libass
+    config-opts: [--disable-static, --enable-shared]
+    sources:
+      - type: git
+        url: https://github.com/libass/libass.git
+        tag: 0.17.5
+        commit: 4a05d8127f525943ebf45fdc6497c9e665947f0d
+  - name: libplacebo
+    buildsystem: meson
+    config-opts: [-Ddemos=false, -Dtests=false]
+    sources:
+      - type: git
+        url: https://github.com/haasn/libplacebo.git
+        tag: v7.387.0
+        commit: 275f7dea27924cdd34ab2e6c20e448b6bc4fab65
+  - name: mpv
+    buildsystem: meson
+    config-opts: [-Dlibmpv=true, -Dcplayer=false, -Dlua=disabled, -Dmanpage-build=disabled, -Dbuild-date=false]
+    sources:
+      - type: git
+        url: https://github.com/mpv-player/mpv.git
+        tag: v0.42.0
+        commit: b0841e8c4d156b8403dc1876c4cbd9011eb583f3
+  - name: lag
+    buildsystem: simple
+    build-commands:
+      - tar --zstd -xf lag.tar.zst --strip-components=1 -C /app
+      - desktop-file-edit --set-key=Exec --set-value=lag /app/share/applications/io.github.shkbb.Lag.desktop
+    sources:
+      - type: file
+        path: lag.tar.zst

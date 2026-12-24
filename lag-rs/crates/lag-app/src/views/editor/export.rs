@@ -132,11 +132,16 @@ pub fn build_rotate_flip_filters(model: &EditModel) -> Vec<String> {
 }
 
 pub fn escape_drawtext_path(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/").replace(':', "\\:").replace('\'', "\\'")
+    // an apostrophe: out of the quotes, escaped for the filter graph and for the filter's options, back into quotes
+    path.to_string_lossy().replace('\\', "/").replace(':', "\\:").replace('\'', r"'\\\''")
 }
 
 pub fn build_video_filter_chain(model: &EditModel, speed: f64, text_file_paths: &[(&TextItem, &Path)]) -> Vec<String> {
     let mut vparts = Vec::new();
+    // first: the colours below are meant for ordinary pictures, and so is the exported file
+    if model.is_hdr {
+        vparts.push(format!("{},format=yuv420p", ffmpeg::HDR_TO_SDR));
+    }
     let speed_changed = (speed - 1.0).abs() > 0.001;
     if speed_changed {
         vparts.push(format!("setpts=PTS/{speed}"));
@@ -173,8 +178,10 @@ pub fn build_video_filter_chain(model: &EditModel, speed: f64, text_file_paths: 
         let ny = fmt_dec(item.ny.clamp(0.0, 1.0), 3);
         let frac = fmt_dec(item.font_percent.clamp(1, 50) as f64 / 100.0, 4);
         let col = color_to_ffmpeg(&item.color);
+        // the typeface of the preview; it comes with Lag on both systems
+        let font = escape_drawtext_path(&crate::ui_twin::builtin_dir().join("fonts").join("Inter-Bold.ttf"));
         vparts.push(format!(
-            "drawtext=fontfile='C\\:/Windows/Fonts/arialbd.ttf':textfile='{esc}':\
+            "drawtext=fontfile='{font}':textfile='{esc}':\
              x=(w-text_w)*{nx}:y=(h-text_h)*{ny}:fontsize=h*{frac}:\
              fontcolor={col}:borderw=2:bordercolor=black@0.7"
         ));

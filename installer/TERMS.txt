@@ -1,0 +1,35 @@
+﻿Lag: terms of use
+
+By installing Lag you agree to the following.
+
+1. LICENSE
+Lag is free software under the GNU General Public License, version 3. You may use, study, share and change it under
+that license. Its full text is in the file LICENSE in Lag's folder and at
+https://github.com/shkbb/Lag/blob/main/LICENSE. Nothing below takes away any right the license gives you.
+
+2. NO WARRANTY
+Lag comes as it is, without any warranty (sections 15 and 16 of the license).
+
+3. WHAT YOU RECORD
+You decide what is recorded and what you do with it. Before you record or publish other people, their voices or
+their work, make sure you are allowed to.
+
+4. YOUR DATA
+Recordings, screenshots, settings and usage statistics are stored on your PC. They are uploaded to a cloud only if you
+connect your own cloud account in Lag's settings.
+
+5. ANONYMOUS TELEMETRY
+Lag sends the following data, once per event:
+  - first use of Lag: operating system (Windows or Linux) and edition (desktop or terminal);
+  - 10, 100, 1000 and 10,000 saved replays.
+Not collected: name, identifiers, games, clips, settings, hardware data.
+The data is sent by downloading an empty file from Lag's page on GitHub, which counts the downloads. GitHub receives
+your IP address, as with every download and with the check for updates; the developer does not receive it.
+Telemetry can be disabled at any time: Settings > General > Anonymous telemetry, or
+"lag-cli config telemetry off" in the terminal edition. When disabled, no data is sent. No
+data is sent in the first ten minutes after Lag starts, so telemetry can be disabled before anything is sent.
+
+6. UPDATES
+When Lag starts, it requests the latest version number from GitHub.
+
+Privacy policy: https://github.com/shkbb/Lag/blob/main/PRIVACY.md

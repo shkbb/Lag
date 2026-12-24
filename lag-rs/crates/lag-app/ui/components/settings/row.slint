@@ -142,6 +142,10 @@ export component SettingsRow {
                 RChipButton { text: Tr.t("Settings_OpenLogs", Tr.rev); clicked => { root.action("logs"); } }
                 RChipButton { text: Tr.t("Settings_SaveDiagnostics", Tr.rev); clicked => { root.action("diagnostics"); } }
             }
+            // kind 21: one button, its text in display (a danger once it asks "Really?": checked)
+            if root.data.kind == 21: VerticalLayout { alignment: center; horizontal-stretch: 0;
+                RChipButton { text: root.data.display; danger: root.data.checked; clicked => { root.action(root.data.id); } }
+            }
             if root.data.kind == 13: LevelMeterBar { level: root.output-level; }
             // kind 15: a connected storage (toggle-id = its index): Disconnect
             if root.data.kind == 15: VerticalLayout { alignment: center; horizontal-stretch: 0;
@@ -212,6 +216,10 @@ export component SettingsRow {
         }
         if root.data.kind == 20 && root.data.parts.length > 0: Text {
             text: root.data.parts[0]; color: Theme.text-mid; font-size: 12.5px; wrap: word-wrap;
+        }
+        // a switch that needs more than a line to say what it does: the whole text under it, never cut
+        if root.data.kind == 2 && root.data.display != "": Text {
+            text: Tr.t(root.data.display, Tr.rev); color: Theme.text-faint; font-size: 12.5px; wrap: word-wrap;
         }
         if root.data.kind == 5: HorizontalLayout {
             NoiseGateBar { auto-mode: root.data.auto-mode; mic-level: root.mic-level; threshold: root.data.value;

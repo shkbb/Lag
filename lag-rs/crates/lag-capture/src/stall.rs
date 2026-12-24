@@ -182,11 +182,48 @@ fn dominant(w: &Work) -> &'static str {
     best.0
 }
 
+/// The wall clock where the user is.
+pub(crate) struct LocalTime {
+    date: [i32; 3],
+    time: [i32; 3],
+    ms: i32,
+}
+impl LocalTime {
+    #[cfg(windows)]
+    pub(crate) fn now() -> Self {
+        let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+        Self {
+            date: [t.wYear, t.wMonth, t.wDay].map(i32::from),
+            time: [t.wHour, t.wMinute, t.wSecond].map(i32::from),
+            ms: t.wMilliseconds.into(),
+        }
+    }
+    #[cfg(target_os = "linux")]
+    pub(crate) fn now() -> Self {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let seconds = now.as_secs() as libc::time_t;
+        // SAFETY: plain numbers; `localtime_r` writes only the structure it is given.
+        let t = unsafe {
+            let mut t: libc::tm = std::mem::zeroed();
+            libc::localtime_r(&seconds, &mut t);
+            t
+        };
+        Self {
+            date: [t.tm_year + 1900, t.tm_mon + 1, t.tm_mday],
+            time: [t.tm_hour, t.tm_min, t.tm_sec],
+            ms: now.subsec_millis() as i32,
+        }
+    }
+    /// `2026-12-23_01-35-52`
+    pub(crate) fn for_file_name(&self) -> String {
+        let ([y, mo, d], [h, mi, s]) = (self.date, self.time);
+        format!("{y:04}-{mo:02}-{d:02}_{h:02}-{mi:02}-{s:02}")
+    }
+}
 /// Local wall-clock time as `HH:mm:ss.fff`.
 pub fn local_time_hms_ms() -> String {
-    use windows::Win32::System::SystemInformation::GetLocalTime;
-    let t = unsafe { GetLocalTime() };
-    format!("{:02}:{:02}:{:02}.{:03}", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds)
+    let LocalTime { time: [h, m, s], ms, .. } = LocalTime::now();
+    format!("{h:02}:{m:02}:{s:02}.{ms:03}")
 }
 
 #[cfg(test)]

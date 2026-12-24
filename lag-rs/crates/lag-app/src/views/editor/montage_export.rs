@@ -283,6 +283,7 @@ mod tests {
             e.audio_tracks = (0..info.audio_streams)
                 .map(|k| super::super::model::AudioTrack::new(k, "t", info.duration_sec))
                 .collect();
+            e.is_hdr = info.is_hdr;
             e.trim_start_sec = 1.0;
             e.trim_end_sec = 4.0 + i as f64;
             if i == 1 {
@@ -301,6 +302,7 @@ mod tests {
         let got = ffmpeg::probe(&out.to_string_lossy()).unwrap();
         println!("expected {:.2}s -> {got:?}", m.duration());
         assert_eq!((got.video_width, got.video_height), (1080, 1920));
+        assert!(!got.is_hdr, "a montage has ordinary colours, whatever its clips have");
         assert!((got.duration_sec - m.duration()).abs() < 0.5);
     }
 }

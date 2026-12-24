@@ -21,7 +21,12 @@ pub(super) const STRIP_GAP: f64 = 6.0;
 
 /// Localized audio lane names for `EditModel::apply_probe`.
 pub(super) fn track_names() -> TrackNames {
-    TrackNames { single: tr("Editor_TrackAudio"), system: tr("Editor_TrackSystem"), mic: tr("Editor_TrackMic") }
+    TrackNames {
+        game: tr("Settings_GameSound"),
+        single: tr("Editor_TrackAudio"),
+        system: tr("Editor_TrackSystem"),
+        mic: tr("Editor_TrackMic"),
+    }
 }
 
 impl EditorRuntime {

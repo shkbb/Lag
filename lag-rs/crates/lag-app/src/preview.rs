@@ -79,22 +79,9 @@ fn relaunch(dir: &Path, at: [i32; 4], hwnd: isize) -> bool {
 
 /// The new preview, once shown: right where the old one is in the window order, then the old one ends.
 fn take_place(window: &slint::Window, (pid, old): (u32, isize)) {
-    use windows::Win32::Foundation::{CloseHandle, HWND};
-    use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
-    use windows::Win32::UI::WindowsAndMessaging::{GetWindow, SetWindowPos, GW_HWNDPREV, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE};
-    unsafe {
-        if let Some(me) = crate::shell::nofocus::hwnd(window) {
-            let old = HWND(old as *mut _);
-            // the window just above the old preview (or the top): we go directly below it = the old one's spot
-            let above = GetWindow(old, GW_HWNDPREV).ok().filter(|h| *h != me);
-            let _ = SetWindowPos(me, Some(above.unwrap_or(HWND_TOP)), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-        }
-        // only ever our own preview process: it records nothing and saves nothing
-        if let Ok(h) = OpenProcess(PROCESS_TERMINATE, false, pid) {
-            let _ = TerminateProcess(h, 0);
-            let _ = CloseHandle(h);
-        }
-    }
+    crate::shell::nofocus::take_place_of(window, old);
+    // only ever our own preview process: it records nothing and saves nothing
+    crate::system::end_other(pid);
 }
 
 fn place(window: &slint::Window, at: Option<[i32; 4]>) {
@@ -110,7 +97,7 @@ fn end_preview() -> slint::CloseRequestResponse {
 }
 
 fn handle(window: &slint::Window) -> isize {
-    crate::shell::nofocus::hwnd(window).map_or(0, |h| h.0 as isize)
+    crate::shell::nofocus::handle(window)
 }
 
 fn geometry(window: &slint::Window) -> [i32; 4] {
@@ -128,7 +115,7 @@ pub fn run(Args { dir, at, replace }: Args) {
     settings.stats_shown = false;
     lag_core::i18n::set_language(settings.language.as_deref().unwrap_or("en"));
     if let Err(e) = ui_twin::load_builtin() {
-        startup::fatal_message(&format!("Lag could not load its interface:\n\n{e}"));
+        crate::system::fatal_message(&format!("Lag could not load its interface:\n\n{e}"));
         return;
     }
     let name = themes::read(&dir).map(|t| t.name).unwrap_or_else(|_| dir.display().to_string());
@@ -229,10 +216,7 @@ pub fn run(Args { dir, at, replace }: Args) {
     let _ = slint::run_event_loop_until_quit();
     drop(keep);
     // like --gpu-check: no thread-local teardown races at exit
-    unsafe {
-        use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-        let _ = TerminateProcess(GetCurrentProcess(), 0);
-    }
+    crate::system::end_process();
 }
 
 #[cfg(test)]

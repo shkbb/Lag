@@ -271,15 +271,8 @@ fn video_size(w: u32, h: u32) -> (u32, u32) {
 }
 
 fn tool(name: &str) -> std::process::Command {
-    let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_owned() };
-    let mut c = std::process::Command::new(crate::services::ffmpeg::resolve_tool(&exe));
+    let mut c = crate::system::quiet_in_background(crate::services::ffmpeg::resolve_tool(name));
     c.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        // no console window; below normal priority (a background never takes time from a game)
-        c.creation_flags(0x0800_0000 | 0x0000_4000);
-    }
     c
 }
 
@@ -583,62 +576,12 @@ fn game_in_front(now: Instant) -> bool {
             return v;
         }
     }
-    let v = full_screen_in_front();
+    let v = crate::system::full_screen_in_front();
     let was = MEDIA.with(|m| m.borrow_mut().game.replace((now, v)).is_some_and(|(_, w)| w));
     if v != was {
         log::info!("[Media] {}", if v { "something full screen is in front: animations wait" } else { "animations play again" });
     }
     v
-}
-
-#[cfg(windows)]
-fn full_screen_in_front() -> bool {
-    use windows::Win32::Foundation::RECT;
-    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetForegroundWindow, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsZoomed, GWL_STYLE, WS_CAPTION,
-    };
-    unsafe {
-        let fg = GetForegroundWindow();
-        if fg.is_invalid() {
-            return false;
-        }
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(fg, Some(&mut pid));
-        if pid == std::process::id() {
-            return false;
-        }
-        // the desktop itself covers the monitor too
-        let mut class = [0u16; 64];
-        let n = GetClassNameW(fg, &mut class).max(0) as usize;
-        let class = String::from_utf16_lossy(&class[..n]);
-        if class == "Progman" || class == "WorkerW" {
-            return false;
-        }
-        // a maximised window with a frame (a browser, an editor) covers a monitor without a taskbar too: not a game.
-        // Full screen = borderless over the whole monitor (games, a video on F11).
-        let style = GetWindowLongW(fg, GWL_STYLE) as u32;
-        if IsZoomed(fg).as_bool() || style & WS_CAPTION.0 == WS_CAPTION.0 {
-            return false;
-        }
-        let mut r = RECT::default();
-        if GetWindowRect(fg, &mut r).is_err() {
-            return false;
-        }
-        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if !GetMonitorInfoW(MonitorFromWindow(fg, MONITOR_DEFAULTTONEAREST), &mut info).as_bool() {
-            return false;
-        }
-        let m = info.rcMonitor;
-        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
-    }
-}
-
-/// Linux: the same rule through the window manager (_NET_ACTIVE_WINDOW + _NET_WM_STATE_FULLSCREEN on X11, the
-/// foreign-toplevel protocol on Wayland) comes with the Linux build; until then animations play there always.
-#[cfg(not(windows))]
-fn full_screen_in_front() -> bool {
-    false
 }
 
 #[cfg(test)]

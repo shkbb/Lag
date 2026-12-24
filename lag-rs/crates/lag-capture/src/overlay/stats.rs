@@ -1,12 +1,17 @@
 //! Port of `Services/VfrCapture/SystemStatsSampler.cs` (one-second CPU/GPU/RAM/FPS snapshots).
-use super::gpu_usage::GpuUsageProbe;
 use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 use std::thread::JoinHandle;
 use std::time::Duration;
-use windows::Win32::Foundation::FILETIME;
-use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
-use windows::Win32::System::Threading::GetSystemTimes;
+
+#[cfg(target_os = "linux")]
+#[path = "stats/linux.rs"]
+mod os;
+#[cfg(windows)]
+#[path = "stats/windows.rs"]
+mod os;
+use os::{memory, times, Gpu};
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Snapshot {
     pub fps: i32,
@@ -62,14 +67,6 @@ pub struct SystemStatsSampler {
     stop: mpsc::Sender<()>,
     thread: Option<JoinHandle<()>>,
 }
-fn times() -> Option<(u64, u64, u64)> {
-    let (mut i, mut k, mut u) = (FILETIME::default(), FILETIME::default(), FILETIME::default());
-    unsafe {
-        GetSystemTimes(Some(&mut i), Some(&mut k), Some(&mut u)).ok()?;
-    }
-    let value = |t: FILETIME| (t.dwHighDateTime as u64) << 32 | t.dwLowDateTime as u64;
-    Some((value(i), value(k), value(u)))
-}
 fn cpu_percent(previous: (u64, u64, u64), current: (u64, u64, u64)) -> i32 {
     let idle = current.0.saturating_sub(previous.0);
     let total = current.1.saturating_sub(previous.1) + current.2.saturating_sub(previous.2);
@@ -80,7 +77,7 @@ fn cpu_percent(previous: (u64, u64, u64), current: (u64, u64, u64)) -> i32 {
     }
 }
 impl SystemStatsSampler {
-    pub fn new() -> windows::core::Result<Self> {
+    pub fn new() -> Result<Self, String> {
         let frames = Arc::new(AtomicU64::new(0));
         let current = Arc::new(Published::default());
         let (stop, rx) = mpsc::channel();
@@ -88,8 +85,7 @@ impl SystemStatsSampler {
         let thread = std::thread::Builder::new()
             .name("overlay stats".into())
             .spawn(move || {
-                let mut gpu = GpuUsageProbe::new();
-                gpu.sample();
+                let mut gpu = Gpu::new();
                 let mut previous = times().unwrap_or_default();
                 let mut deadline = std::time::Instant::now() + Duration::from_secs(1);
                 loop {
@@ -103,17 +99,15 @@ impl SystemStatsSampler {
                         s.cpu_percent = cpu_percent(previous, now);
                         previous = now;
                     }
-                    s.gpu_percent = gpu.collect().map(|s| s.total.clamp(0.0, 100.0) as i32).unwrap_or(0);
-                    let mut mem =
-                        MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-                    if unsafe { GlobalMemoryStatusEx(&mut mem) }.is_ok() {
-                        s.ram_total_gb = mem.ullTotalPhys as f64 / 1073741824.0;
-                        s.ram_used_gb = (mem.ullTotalPhys - mem.ullAvailPhys) as f64 / 1073741824.0;
+                    s.gpu_percent = gpu.percent().map_or(0, |p| p.clamp(0.0, 100.0) as i32);
+                    if let Some((used, total)) = memory() {
+                        s.ram_total_gb = total as f64 / 1073741824.0;
+                        s.ram_used_gb = used as f64 / 1073741824.0;
                     }
                     c.store(s);
                 }
             })
-            .map_err(|e| windows::core::Error::new(windows::Win32::Foundation::E_FAIL, e.to_string()))?;
+            .map_err(|e| e.to_string())?;
         Ok(Self { frames, current, stop, thread: Some(thread) })
     }
     pub fn count_frame(&self) {
@@ -139,6 +133,17 @@ mod tests {
         assert_eq!(cpu_percent((100, 200, 100), (125, 250, 150)), 75);
         assert_eq!(cpu_percent((0, 0, 0), (200, 100, 0)), 0);
         assert_eq!(cpu_percent((0, 0, 0), (0, 0, 0)), 0);
+    }
+    #[test]
+    fn this_machine_is_read() {
+        let (used, total) = memory().unwrap();
+        assert!(used > 0 && used < total && total > 1 << 28, "{used} of {total}");
+        let a = times().unwrap();
+        std::thread::sleep(Duration::from_millis(60));
+        let b = times().unwrap();
+        // idle time is part of the kernel's
+        assert!(b.0 >= a.0 && b.1 + b.2 > a.1 + a.2 && b.0 <= b.1);
+        let _ = Gpu::new().percent();
     }
     #[test]
     fn published_snapshots_are_coherent_during_updates() {

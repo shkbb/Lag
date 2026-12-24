@@ -1,59 +1,33 @@
 //! Mirrors Services/HardwareDetector.cs and Services/HardwareProfiler.cs.
-//! Read-only Win32/DXGI/WASAPI probes; encoder availability is supplied by the capture engine.
+//! What Lag asks about the machine, the same on every OS; `hardware/windows.rs` (Win32/DXGI/WASAPI) and
+//! `hardware/linux.rs` (/sys, /proc, XDG, PipeWire) answer, read-only. Encoder availability is supplied by the
+//! capture engine.
 
 use std::{
     fmt,
     path::{Path, PathBuf},
 };
-use windows::{
-    core::{w, BOOL, GUID, PCWSTR, PWSTR},
-    Win32::{
-        Devices::FunctionDiscovery::PKEY_Device_FriendlyName,
-        Foundation::{HWND, LPARAM, RECT},
-        Graphics::{
-            Dxgi::{CreateDXGIFactory1, IDXGIFactory1},
-            Gdi::*,
-        },
-        Media::Audio::*,
-        Storage::FileSystem::GetDiskFreeSpaceExW,
-        System::{Com::*, Registry::*, SystemInformation::*},
-        UI::Shell::{
-            FOLDERID_Documents, FOLDERID_LocalAppData, FOLDERID_Videos, SHGetKnownFolderPath, KF_FLAG_DEFAULT,
-        },
-    },
+
+#[cfg(target_os = "linux")]
+#[path = "hardware/linux.rs"]
+mod os;
+#[cfg(windows)]
+#[path = "hardware/windows.rs"]
+mod os;
+#[cfg(windows)]
+pub use os::{
+    config_dir, documents, get_dxgi_outputs, get_window_monitor, get_window_refresh_rate, local_appdata,
+    query_monitor_stable_id, query_refresh_rate, videos, OutputInfo,
 };
+#[cfg(target_os = "linux")]
+pub use os::{config_dir, documents, local_appdata, pictures, sandboxed, videos};
+pub(crate) use os::{machine_name, os_name};
 
 const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
 
-/// `F1` formatting follows the Windows user culture, as C# interpolated labels do.
+/// `F1` formatting follows the user's system locale, as C# interpolated labels do.
 pub fn fixed_one(value: f64) -> String {
-    use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_SDECIMAL};
-    let mut buffer = [0u16; 16];
-    // A null locale name selects LOCALE_NAME_USER_DEFAULT. No global locale state is changed.
-    let count = unsafe { GetLocaleInfoEx(PCWSTR::null(), LOCALE_SDECIMAL, Some(&mut buffer)) };
-    let decimal = if count > 1 { utf16(&buffer) } else { ".".into() };
-    format!("{value:.1}").replace('.', &decimal)
-}
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(Some(0)).collect()
-}
-fn utf16(s: &[u16]) -> String {
-    String::from_utf16_lossy(&s[..s.iter().position(|c| *c == 0).unwrap_or(s.len())])
-}
-unsafe fn take_string(p: PWSTR) -> String {
-    let text = unsafe { p.to_string() }.unwrap_or_default();
-    unsafe { CoTaskMemFree(Some(p.0.cast())) };
-    text
-}
-fn known_folder(id: &GUID) -> Option<PathBuf> {
-    // SAFETY: the shell returns an allocated null-terminated UTF-16 string, freed exactly once.
-    unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok().map(|p| PathBuf::from(take_string(p))) }
-}
-pub fn documents() -> Option<PathBuf> {
-    known_folder(&FOLDERID_Documents)
-}
-pub fn local_appdata() -> Option<PathBuf> {
-    known_folder(&FOLDERID_LocalAppData)
+    format!("{value:.1}").replace('.', &os::decimal_separator())
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -92,67 +66,8 @@ impl fmt::Display for GpuInfo {
     }
 }
 
-/// DXGI output identity, useful for binding capture/vblank without changing GDI monitor order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OutputInfo {
-    pub adapter_index: i32,
-    pub output_index: u32,
-    pub device_name: String,
-    pub attached_to_desktop: bool,
-}
-pub fn get_dxgi_outputs() -> Vec<OutputInfo> {
-    let mut found = Vec::new();
-    // SAFETY: DXGI COM interfaces own their references; API structures are initialized by DXGI.
-    unsafe {
-        let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else {
-            return found;
-        };
-        let mut i = 0;
-        while let Ok(adapter) = factory.EnumAdapters1(i) {
-            let mut j = 0;
-            while let Ok(output) = adapter.EnumOutputs(j) {
-                if let Ok(d) = output.GetDesc() {
-                    found.push(OutputInfo {
-                        adapter_index: i as i32,
-                        output_index: j,
-                        device_name: utf16(&d.DeviceName),
-                        attached_to_desktop: d.AttachedToDesktop.as_bool(),
-                    });
-                }
-                j += 1;
-            }
-            i += 1;
-        }
-    }
-    found
-}
 pub fn probe_gpus() -> Vec<GpuProfile> {
-    let mut found = Vec::new();
-    // SAFETY: DXGI interfaces are RAII-owned and GetDesc1 fills its own value.
-    let result = unsafe {
-        (|| -> windows::core::Result<()> {
-            let factory: IDXGIFactory1 = CreateDXGIFactory1()?;
-            let mut i = 0;
-            while let Ok(adapter) = factory.EnumAdapters1(i) {
-                let d = adapter.GetDesc1()?;
-                if d.VendorId != 0x1414 {
-                    found.push(GpuProfile {
-                        index: i as i32,
-                        name: utf16(&d.Description),
-                        vendor_id: d.VendorId,
-                        dedicated_vram_bytes: d.DedicatedVideoMemory as i64,
-                        shared_memory_bytes: d.SharedSystemMemory as i64,
-                    });
-                }
-                i += 1;
-            }
-            Ok(())
-        })()
-    };
-    if let Err(e) = result {
-        log::info!("[HardwareProfiler] GPU probe failed: {e}");
-    }
-    found
+    os::probe_gpus()
 }
 pub fn get_gpu_adapters() -> Vec<GpuInfo> {
     let mut gpus: Vec<_> = probe_gpus().into_iter().map(|g| GpuInfo { index: g.index, name: g.name }).collect();
@@ -170,6 +85,77 @@ pub struct MonitorInfo {
     pub is_primary: bool,
     pub refresh_rate: u32,
     pub stable_id: String,
+    /// Where it stands on the desktop. All of them at 0, 0: nobody says.
+    pub x: i32,
+    pub y: i32,
+    /// Its size in the units of `x` and `y`, where the desktop counts in its own (a scaled screen on Wayland); 0 =
+    /// pixels.
+    pub on_desk: (u32, u32),
+}
+/// The monitors as `screens` lays them out. A monitor is known by its own identity, or by its port where it has none or
+/// shares it with another one.
+pub fn screens_of(monitors: &[MonitorInfo]) -> Vec<crate::screens::Screen> {
+    let id = |m: &MonitorInfo| {
+        let same = monitors.iter().filter(|o| o.stable_id == m.stable_id).count();
+        if m.stable_id.is_empty() || same > 1 { &m.device_name } else { &m.stable_id }.clone()
+    };
+    let screen = |m: &MonitorInfo| crate::screens::Screen {
+        id: id(m),
+        x: m.x,
+        y: m.y,
+        width: if m.on_desk.0 > 0 { m.on_desk.0 } else { m.width },
+        height: if m.on_desk.1 > 0 { m.on_desk.1 } else { m.height },
+        is_primary: m.is_primary,
+    };
+    let mut screens: Vec<_> = monitors.iter().map(screen).collect();
+    crate::screens::in_pixels(&mut screens, &monitors.iter().map(|m| Some((m.width, m.height))).collect::<Vec<_>>());
+    screens
+}
+#[cfg(target_os = "linux")]
+static DESKTOP: std::sync::OnceLock<fn() -> Vec<MonitorInfo>> = std::sync::OnceLock::new();
+/// Who knows what the kernel does not tell: the places, the modes in use (lag-capture, it talks to the desktop).
+#[cfg(target_os = "linux")]
+pub fn ask_desktop(monitors: fn() -> Vec<MonitorInfo>) {
+    let _ = DESKTOP.set(monitors);
+}
+/// The desktop's monitors, each with the identity the kernel reads from it.
+#[cfg(target_os = "linux")]
+pub fn with_identity(desktop: Vec<MonitorInfo>) -> Vec<MonitorInfo> {
+    identified(desktop, os::monitors())
+}
+#[cfg(any(target_os = "linux", test))]
+fn identified(mut desktop: Vec<MonitorInfo>, mut plugged_in: Vec<MonitorInfo>) -> Vec<MonitorInfo> {
+    for m in &mut desktop {
+        // by the port; X11 drivers have names of their own for them, then the only one of that size
+        let same_size = |o: &MonitorInfo| (o.width, o.height) == (m.width, m.height);
+        let only = plugged_in.iter().filter(|o| same_size(o)).count() == 1;
+        let port = plugged_in.iter().position(|o| o.device_name == m.device_name);
+        let found = port.or_else(|| plugged_in.iter().position(|o| only && same_size(o)));
+        if let Some(found) = found {
+            m.stable_id = plugged_in.swap_remove(found).stable_id;
+        }
+    }
+    desktop
+}
+const NO_NAME: &str = "Default Display";
+impl MonitorInfo {
+    /// For people, in Lag's language: `Display 2 · 3440×1440 · 165 Hz · primary`. Linux names its outputs ("HDMI-A-1").
+    pub fn label(&self) -> String {
+        let name = match self.device_name.strip_prefix(r"\\.\DISPLAY") {
+            Some(number) => format!("{} {number}", crate::i18n::tr("Settings_Display")),
+            // no display was found
+            None if self.device_name == NO_NAME => crate::i18n::tr("Settings_Display").to_owned(),
+            None => self.device_name.clone(),
+        };
+        let mut label = format!("{name} · {}×{}", self.width, self.height);
+        if self.refresh_rate > 0 {
+            label += &format!(" · {} Hz", self.refresh_rate);
+        }
+        if self.is_primary {
+            label += &format!(" · {}", crate::i18n::tr("Display_Primary"));
+        }
+        label
+    }
 }
 impl fmt::Display for MonitorInfo {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -185,64 +171,18 @@ impl fmt::Display for MonitorInfo {
         )
     }
 }
-pub fn query_refresh_rate(device: &str) -> u32 {
-    let device = wide(device);
-    let mut mode = DEVMODEW { dmSize: size_of::<DEVMODEW>() as u16, ..Default::default() };
-    // SAFETY: NUL-terminated input, correctly sized writable DEVMODEW.
-    if unsafe { EnumDisplaySettingsW(PCWSTR(device.as_ptr()), ENUM_CURRENT_SETTINGS, &mut mode) }.as_bool()
-        && mode.dmDisplayFrequency > 1
-    {
-        mode.dmDisplayFrequency
-    } else {
-        0
-    }
-}
-pub fn query_monitor_stable_id(device: &str) -> String {
-    let device = wide(device);
-    let mut dd = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
-    // EDD_GET_DEVICE_INTERFACE_NAME = 1: DeviceID is the PnP interface path, not hardware ID.
-    if unsafe { EnumDisplayDevicesW(PCWSTR(device.as_ptr()), 0, &mut dd, 1) }.as_bool() {
-        utf16(&dd.DeviceID)
-    } else {
-        String::new()
-    }
-}
-fn monitor_info(monitor: HMONITOR) -> Option<MONITORINFOEXW> {
-    let mut info = MONITORINFOEXW {
-        monitorInfo: MONITORINFO { cbSize: size_of::<MONITORINFOEXW>() as u32, ..Default::default() },
-        ..Default::default()
-    };
-    // SAFETY: MONITORINFOEXW begins with MONITORINFO and cbSize selects the larger structure.
-    unsafe { GetMonitorInfoW(monitor, &mut info.monitorInfo) }.as_bool().then_some(info)
-}
-unsafe extern "system" fn enumerate_monitor(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
-    if let Some(info) = monitor_info(monitor) {
-        // SAFETY: EnumDisplayMonitors invokes this synchronously, while the Vec is exclusively borrowed.
-        let list = unsafe { &mut *(data.0 as *mut Vec<MonitorInfo>) };
-        let name = utf16(&info.szDevice);
-        let bounds = info.monitorInfo.rcMonitor;
-        list.push(MonitorInfo {
-            index: list.len() as i32,
-            width: (bounds.right - bounds.left) as u32,
-            height: (bounds.bottom - bounds.top) as u32,
-            is_primary: info.monitorInfo.dwFlags & 1 != 0,
-            refresh_rate: query_refresh_rate(&name),
-            stable_id: query_monitor_stable_id(&name),
-            device_name: name,
-        });
-    }
-    BOOL(1)
-}
 pub fn get_available_monitors() -> Vec<MonitorInfo> {
-    let mut list = Vec::new();
-    // SAFETY: callback data remains valid for the synchronous enumeration.
-    let _ = unsafe {
-        EnumDisplayMonitors(None, None, Some(enumerate_monitor), LPARAM(&mut list as *mut Vec<MonitorInfo> as isize))
+    #[cfg(not(target_os = "linux"))]
+    let mut list = os::monitors();
+    #[cfg(target_os = "linux")]
+    let mut list = match DESKTOP.get().map(|ask| ask()) {
+        Some(desktop) if !desktop.is_empty() => with_identity(desktop),
+        _ => os::monitors(),
     };
     if list.is_empty() {
         log::debug!("[HardwareDetector] No monitors detected via native APIs. Using 1920x1080 default.");
         list.push(MonitorInfo {
-            device_name: "Default Display".into(),
+            device_name: NO_NAME.into(),
             width: 1920,
             height: 1080,
             is_primary: true,
@@ -251,17 +191,6 @@ pub fn get_available_monitors() -> Vec<MonitorInfo> {
     }
     list
 }
-/// Read-only monitor lookup; accepts a borrowed existing HWND and never creates a window.
-pub fn get_window_monitor(hwnd: HWND) -> HMONITOR {
-    if hwnd.0.is_null() {
-        HMONITOR::default()
-    } else {
-        unsafe { MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST) }
-    }
-}
-pub fn get_window_refresh_rate(hwnd: HWND) -> u32 {
-    monitor_info(get_window_monitor(hwnd)).map_or(0, |i| query_refresh_rate(&utf16(&i.szDevice)))
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MicrophoneInfo {
@@ -269,51 +198,21 @@ pub struct MicrophoneInfo {
     pub name: String,
 }
 pub type OutputDeviceInfo = MicrophoneInfo;
-struct ComGuard(bool);
-impl Drop for ComGuard {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe { CoUninitialize() };
-        }
-    }
-}
-fn endpoints(flow: EDataFlow, list: &mut Vec<MicrophoneInfo>) -> windows::core::Result<()> {
-    use windows::Win32::System::Com::StructuredStorage::{PropVariantClear, PropVariantToStringAlloc};
-    // SAFETY: COM calls operate on owned interfaces. Balance successful CoInitializeEx (incl S_FALSE),
-    // leaving an existing STA apartment intact when initialization returns RPC_E_CHANGED_MODE.
-    unsafe {
-        let hr = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let _guard = ComGuard(hr.is_ok());
-        let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-        let devices = enumerator.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
-        for i in 0..devices.GetCount()? {
-            let endpoint = devices.Item(i)?;
-            let id = take_string(endpoint.GetId()?);
-            let store = endpoint.OpenPropertyStore(STGM_READ)?;
-            let mut property = store.GetValue(&PKEY_Device_FriendlyName)?;
-            let name = PropVariantToStringAlloc(&property).map(|p| take_string(p));
-            let _ = PropVariantClear(&mut property);
-            list.push(MicrophoneInfo { id, name: name? });
-        }
-        Ok(())
-    }
-}
 pub fn get_microphones() -> Vec<MicrophoneInfo> {
-    let mut mics = Vec::new();
-    if let Err(e) = endpoints(eCapture, &mut mics) {
-        log::debug!("[HardwareDetector] WASAPI mic enumeration failed: {e}");
-    }
+    let mut mics = os::microphones().unwrap_or_else(|e| {
+        log::debug!("[HardwareDetector] mic enumeration failed: {e}");
+        Vec::new()
+    });
     if mics.is_empty() {
         mics.push(MicrophoneInfo { id: "default".into(), name: "Default Microphone".into() });
     }
     mics
 }
 pub fn get_output_devices() -> Vec<OutputDeviceInfo> {
-    let mut outputs = Vec::new();
-    if let Err(e) = endpoints(eRender, &mut outputs) {
-        log::debug!("[HardwareDetector] WASAPI output enumeration failed: {e}");
-    }
-    outputs
+    os::outputs().unwrap_or_else(|e| {
+        log::debug!("[HardwareDetector] output enumeration failed: {e}");
+        Vec::new()
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -357,14 +256,8 @@ impl MachineProfile {
             .enumerate()
             .max_by_key(|(i, g)| (g.dedicated_vram_bytes, std::cmp::Reverse(*i)))
             .map(|(_, g)| g.clone());
-        let cpu_name =
-            registry_string(w!("HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0"), w!("ProcessorNameString"))
-                .filter(|s| !s.is_empty())
-                .map(|s| s.trim().into())
-                .unwrap_or_else(|| "Unknown CPU".into());
-        let mut memory = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-        let ram_gib =
-            if unsafe { GlobalMemoryStatusEx(&mut memory) }.is_ok() { memory.ullTotalPhys as f64 / GIB } else { 0.0 };
+        let cpu_name = os::cpu_name().unwrap_or_else(|| "Unknown CPU".into());
+        let ram_gib = os::memory_bytes().map_or(0.0, |b| b as f64 / GIB);
         let (library_drive, disk_free_gib, disk_total_gib) = probe_disk(library_path);
         let monitors = get_available_monitors();
         let monitor = monitors.iter().find(|m| m.is_primary).or_else(|| monitors.first());
@@ -430,48 +323,13 @@ impl MachineProfile {
         log::info!("{}", self.describe());
     }
 }
-pub(crate) fn registry_string(key: PCWSTR, value: PCWSTR) -> Option<String> {
-    let mut bytes = 0;
-    unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key, value, RRF_RT_REG_SZ, None, None, Some(&mut bytes)) }.ok().ok()?;
-    let mut data = vec![0u16; bytes as usize / 2];
-    unsafe {
-        RegGetValueW(
-            HKEY_LOCAL_MACHINE,
-            key,
-            value,
-            RRF_RT_REG_SZ,
-            None,
-            Some(data.as_mut_ptr().cast()),
-            Some(&mut bytes),
-        )
-    }
-    .ok()
-    .ok()?;
-    Some(utf16(&data))
-}
 fn probe_disk(path: Option<&Path>) -> (String, f64, f64) {
-    let path = path
-        .filter(|p| !p.as_os_str().is_empty())
+    path.filter(|p| !p.as_os_str().is_empty())
         .map(PathBuf::from)
-        .or_else(|| known_folder(&FOLDERID_Videos).map(|p| p.join("Lag")));
-    let Some(path) = path.and_then(|p| std::path::absolute(p).ok()) else {
-        return ("?".into(), 0.0, 0.0);
-    };
-    let mut root = PathBuf::new();
-    for part in path.components() {
-        match part {
-            std::path::Component::Prefix(_) | std::path::Component::RootDir => root.push(part),
-            _ => break,
-        }
-    }
-    let root_string = root.to_string_lossy().into_owned();
-    let root_wide = wide(&root_string);
-    let (mut free, mut total) = (0, 0);
-    if unsafe { GetDiskFreeSpaceExW(PCWSTR(root_wide.as_ptr()), Some(&mut free), Some(&mut total), None) }.is_ok() {
-        (root_string, free as f64 / GIB, total as f64 / GIB)
-    } else {
-        ("?".into(), 0.0, 0.0)
-    }
+        .or_else(|| videos().map(|p| p.join("Lag")))
+        .and_then(|p| std::path::absolute(p).ok())
+        .and_then(|p| os::disk(&p))
+        .unwrap_or_else(|| ("?".into(), 0.0, 0.0))
 }
 
 #[cfg(test)]
@@ -493,12 +351,35 @@ mod tests {
         assert!(p.hardware_encoders.is_empty());
         assert!(!get_gpu_adapters().is_empty());
         assert!(!get_available_monitors().is_empty());
-        assert_eq!(get_window_refresh_rate(HWND::default()), 0);
-        for output in get_dxgi_outputs() {
-            assert!(output.device_name.starts_with(r"\\.\DISPLAY"));
+        #[cfg(windows)]
+        {
+            assert_eq!(get_window_refresh_rate(windows::Win32::Foundation::HWND::default()), 0);
+            for output in get_dxgi_outputs() {
+                assert!(output.device_name.starts_with(r"\\.\DISPLAY"));
+            }
         }
+        assert!(p.disk_total_gib > 0.0 && p.disk_free_gib <= p.disk_total_gib);
         assert!(!get_microphones().is_empty());
         let _ = get_output_devices();
         assert!(p.describe().contains("H264=yes\r\n"));
+    }
+    #[test]
+    fn the_desktops_monitors_keep_their_identity() {
+        let monitor = |name: &str, size: (u32, u32), id: &str| MonitorInfo {
+            device_name: name.into(),
+            width: size.0,
+            height: size.1,
+            stable_id: id.into(),
+            ..Default::default()
+        };
+        let kernel = [monitor("DP-1", (2560, 1440), "A"), monitor("HDMI-A-1", (1920, 1080), "B")];
+        let ids = |desktop| identified(desktop, kernel.to_vec()).into_iter().map(|m| m.stable_id).collect::<Vec<_>>();
+        // the port comes first, then a driver's own name for it
+        assert_eq!(ids(vec![monitor("HDMI-A-1", (1280, 720), ""), monitor("DP-1", (2560, 1440), "")]), ["B", "A"]);
+        assert_eq!(ids(vec![monitor("DP-0", (2560, 1440), ""), monitor("HDMI-0", (800, 600), "")]), ["A", ""]);
+        // a scaled screen: its neighbour begins where it ends
+        let mut desk = [monitor("DP-1", (3840, 2160), "A"), monitor("DP-2", (1920, 1080), "B")];
+        (desk[0].on_desk, desk[1].on_desk, desk[1].x) = ((1920, 1080), (1920, 1080), 1920);
+        assert_eq!(screens_of(&desk).iter().map(|s| (s.x, s.width)).collect::<Vec<_>>(), [(0, 3840), (3840, 3840)]);
     }
 }

@@ -1,5 +1,6 @@
 import { Theme } from "../theme/tokens.slint";
 import { MaterialIcon } from "../theme/icons.slint";
+import { BlinkClock } from "blink.slint";
 
 // Press feedback shared by every button. The button is pushed in under the mouse: its face shrinks toward its
 // centre while pressed and springs back with a slight overshoot on release (owner, 2026-11-20: "I thought it
@@ -91,7 +92,7 @@ export component TbarAccentButton {
                     height: 10px;
                     border-radius: 2px;
                     background: #FFFFFF;
-                    opacity: root.recording ? (0.35 + 0.65 * (0.5 + 0.5 * cos(360deg * mod(animation-tick() / Theme.dur-rec-blink, 1)))) : 1.0;
+                    opacity: root.recording ? BlinkClock.level(Theme.dur-rec-blink, 0.35) : 1.0;
                 }
             }
 
@@ -285,11 +286,12 @@ export component RailItemButton {
                 alignment: center;
                 Text {
                     text: root.label;
-                    max-width: 56px;
+                    max-width: 62px;
                     max-height: 22px;
                     color: root.active ? Theme.text-hi : Theme.text-mid;
                     font-family: Theme.font-ui;
-                    font-size: Theme.font-size-rail;
+                    // "Налаштування", "Einstellungen" fit whole
+                    font-size: Theme.font-size-rail * (root.label.character-count > 11 ? 0.9 : 1);
                     font-weight: Theme.font-weight-medium;
                     horizontal-alignment: center;
                     wrap: no-wrap;
@@ -543,13 +545,13 @@ export component RChipButton {
                 MaterialIcon {
                     source: root.icon;
                     size: root.icon-size;
-                    tint: root.active ? #FFFFFF : (root.inert ? Theme.accent : (root.danger ? Theme.danger-stop : Theme.text-hi));
+                    tint: root.active ? (Theme.mode == "winter" ? Theme.on-accent : #FFFFFF) : (root.inert ? Theme.accent : (root.danger ? Theme.danger-stop : Theme.text-hi));
                 }
             }
 
             Text {
                 text: root.text;
-                color: root.active ? #FFFFFF : (root.danger ? Theme.danger-stop : Theme.text-hi);
+                color: root.active ? (Theme.mode == "winter" ? Theme.on-accent : #FFFFFF) : (root.danger ? Theme.danger-stop : Theme.text-hi);
                 font-family: Theme.font-ui;
                 font-size: Theme.font-size-sub;
                 font-weight: Theme.font-weight-semibold;
@@ -586,7 +588,7 @@ export component GameChipButton {
     in property <bool> selected: false;
     // Soft edges (library chip row): window x where the chip is fully transparent, fading in over `fade-len`.
     // The chip's own fill, border, icon and text fade - nothing is painted over the page background, so the
-    // GTA VI backdrop stays untouched (owner, 2026-11-18: "you can still see squares on the background").
+    // theme's backdrop stays untouched (owner, 2026-11-18: "you can still see squares on the background").
     in property <length> fade-left: -100000px;
     in property <length> fade-right: 100000px;
     in property <length> fade-len: 44px;

@@ -162,6 +162,7 @@ pub struct EditSnap {
 pub struct TrackNames {
     pub single: String,
     pub system: String,
+    pub game: String,
     pub mic: String,
 }
 
@@ -186,6 +187,8 @@ pub struct EditModel {
     pub selected_aspect_index: usize,
     pub source_width: i32,
     pub source_height: i32,
+    /// HDR10 or HLG: it is exported with ordinary colours.
+    pub is_hdr: bool,
 
     pub crop_tool_active: bool,
     pub crop_x: f64,
@@ -243,6 +246,7 @@ impl EditModel {
             selected_aspect_index: 0,
             source_width: 0,
             source_height: 0,
+            is_hdr: false,
             crop_tool_active: false,
             crop_x: 0.0,
             crop_y: 0.0,
@@ -544,6 +548,7 @@ impl EditModel {
         self.set_speed_text("1".to_string());
         self.source_width = 0;
         self.source_height = 0;
+        self.is_hdr = false;
         self.crop_tool_active = false;
         self.selected_aspect_index = 0;
         self.set_crop(0.0, 0.0, 1.0, 1.0);
@@ -591,6 +596,7 @@ impl EditModel {
     pub fn apply_probe(&mut self, res: &ProbeResult, names: &TrackNames) {
         self.source_width = res.video_width;
         self.source_height = res.video_height;
+        self.is_hdr = res.is_hdr;
         self.reset_reframe();
         let end_at_max = (self.trim_end_sec - self.duration_sec).abs() < 0.05;
         if res.duration_sec > 0.0 {
@@ -600,7 +606,27 @@ impl EditModel {
             self.trim_end_sec = self.duration_sec;
         }
         self.trim_start_sec = self.trim_start_sec.min(self.trim_end_sec);
-        self.set_audio_layout(res.audio_streams, names);
+        if res.audio_titles.get(1).is_some_and(|s| s == "Game audio") && res.audio_titles.iter().any(|s| s == "Discord")
+        {
+            self.audio_tracks = res
+                .audio_titles
+                .iter()
+                .enumerate()
+                .skip(1)
+                .map(|(i, title)| {
+                    let name = match title.as_str() {
+                        "Game audio" => &names.game,
+                        "Microphone" => &names.mic,
+                        "System audio" => &names.system,
+                        _ => title,
+                    };
+                    AudioTrack::new(i, name.clone(), self.duration_sec)
+                })
+                .collect();
+            self.link_audio_to_trim();
+        } else {
+            self.set_audio_layout(res.audio_streams, names);
+        }
     }
 
     /// The audio lanes for a file with `streams` audio streams (Lag's own layouts: one mix; system + mic; or a

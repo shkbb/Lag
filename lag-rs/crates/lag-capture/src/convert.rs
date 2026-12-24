@@ -1,5 +1,5 @@
 //! Port of `Bgra2Nv12Converter.cs`: GPU colour conversion + scaling BGRA -> NV12 with the D3D11
-//! VideoProcessor.
+//! VideoProcessor. The recorder uses it only where Lag's own shaders (`shade.rs`) do not work: they are faster.
 //!
 //! Kept from C# (each was a measured fix):
 //! * blit into our OWN single (non-array) NV12 scratch texture, then `CopySubresourceRegion` into the
@@ -83,7 +83,7 @@ fn tex_desc(w: u32, h: u32, format: DXGI_FORMAT, usage: D3D11_USAGE, bind: u32, 
 
 /// Largest rect with the input's aspect ratio centred in the output (even coordinates for NV12). When the
 /// aspects match within 1% the whole output is used (identical to C# for every same-aspect source).
-fn fit_rect(in_w: u32, in_h: u32, out_w: u32, out_h: u32) -> RECT {
+pub fn fit_rect(in_w: u32, in_h: u32, out_w: u32, out_h: u32) -> RECT {
     let full = RECT { left: 0, top: 0, right: out_w as i32, bottom: out_h as i32 };
     if in_w == 0 || in_h == 0 {
         return full;
@@ -251,17 +251,10 @@ impl Bgra2Nv12Converter {
         }
     }
 
-    /// Hardware path: convert `src_bgra` into slice `slice` of the encoder's NV12 texture array.
-    pub fn convert_into(
-        &mut self,
-        src_bgra: &ID3D11Texture2D,
-        dst_nv12_array: &ID3D11Texture2D,
-        slice: u32,
-    ) -> Result<()> {
+    /// The converted picture, on the card; it is drawn over by the next one.
+    pub fn convert(&mut self, src_bgra: &ID3D11Texture2D) -> Result<&ID3D11Texture2D> {
         self.blit_to_scratch(src_bgra)?;
-        let p = self.pipe.as_ref().expect("pipeline");
-        unsafe { self.context.CopySubresourceRegion(dst_nv12_array, slice, 0, 0, 0, &p.scratch, 0, None) };
-        Ok(())
+        Ok(&self.pipe.as_ref().expect("pipeline").scratch)
     }
 
     /// System-memory path: convert and map the NV12 result for CPU reading (Y plane, then UV plane at

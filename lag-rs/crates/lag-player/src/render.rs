@@ -24,7 +24,14 @@ unsafe extern "C" fn updated(data: *mut c_void) {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (update.redraw)()));
     }
 }
-type Loader<'a> = &'a dyn Fn(&CStr) -> *const c_void;
+/// The display the GL context belongs to: hardware decoding (VAAPI) asks for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Display {
+    Unknown,
+    Wayland(*mut c_void),
+    X11(*mut c_void),
+}
+pub type Loader<'a> = &'a dyn Fn(&CStr) -> *const c_void;
 unsafe extern "C" fn get_proc(data: *mut c_void, name: *const std::ffi::c_char) -> *mut c_void {
     let loader = unsafe { &*data.cast::<Loader<'_>>() };
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| loader(unsafe { CStr::from_ptr(name) }) as *mut c_void))
@@ -46,6 +53,7 @@ impl MpvGlRenderer {
     pub unsafe fn new(
         player: &MpvPlayer,
         get_proc_address: Loader<'_>,
+        display: Display,
         redraw: impl Fn() + Send + Sync + 'static,
     ) -> Result<Self> {
         let mut loader = get_proc_address;
@@ -62,6 +70,11 @@ impl MpvGlRenderer {
                 data: (&mut gl as *mut mpv_opengl_init_params).cast(),
             },
             mpv_render_param { type_: MPV_RENDER_PARAM_ADVANCED_CONTROL, data: (&mut advanced as *mut i32).cast() },
+            match display {
+                Display::Unknown => mpv_render_param::default(),
+                Display::Wayland(d) => mpv_render_param { type_: MPV_RENDER_PARAM_WL_DISPLAY, data: d },
+                Display::X11(d) => mpv_render_param { type_: MPV_RENDER_PARAM_X11_DISPLAY, data: d },
+            },
             mpv_render_param::default(),
         ];
         let mut context = std::ptr::null_mut();

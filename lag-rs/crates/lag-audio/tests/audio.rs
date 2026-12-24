@@ -1,114 +1,11 @@
-//! Headless parity checks for AacAudioEncoder.cs, MicDenoiser.cs and WASAPI capture services.
-use lag_audio::{AacAudioEncoder, AudioTracks, MicDenoiser, PcmFormat, ProcessLoopbackCapture, ProcessLoopbackMode};
-use lag_ffi::ffmpeg as ff;
+// WASAPI and process loopback: Windows only (docs/LINUX.md)
+#![cfg(windows)]
+//! Headless parity checks for the WASAPI capture services. The encoder's tests are in encoding.rs.
+mod common;
+use common::decode;
+use lag_audio::{PcmFormat, ProcessLoopbackCapture, ProcessLoopbackMode};
 use std::time::Duration;
-fn sine(start: usize, frames: usize) -> Vec<u8> {
-    (start..start + frames)
-        .flat_map(|i| {
-            let v = (std::f32::consts::TAU * 440. * i as f32 / 48000.).sin() * 0.35;
-            [v.to_le_bytes(), v.to_le_bytes()].concat()
-        })
-        .collect()
-}
-#[test]
-fn aac_sine_gap_padding_and_timeline() {
-    let encoder = AacAudioEncoder::new(PcmFormat::SYSTEM, 160).unwrap();
-    let mut packets = Vec::new();
-    // 0..250ms sine, 250..500ms silence, 500..1000ms sine.
-    for chunk in 0..25 {
-        packets.extend(encoder.encode(&sine(chunk * 480, 480), chunk as i64 * 10000).unwrap());
-    }
-    for chunk in 50..100 {
-        packets.extend(encoder.encode(&sine(chunk * 480, 480), chunk as i64 * 10000).unwrap());
-    }
-    packets.extend(encoder.pump_silence_to(1_000_000).unwrap());
-    assert_eq!(encoder.written_samples(), 48000);
-    packets.extend(encoder.flush().unwrap());
-    assert_eq!(packets.len(), 47); // 46 complete frames + AAC priming; partial 896 samples stay in FIFO.
-    assert_eq!(packets[0].pts_us, -21333);
-    assert!(packets
-        .windows(2)
-        .all(|w| w[1].pts_us > w[0].pts_us && (21333..=21334).contains(&(w[1].pts_us - w[0].pts_us))));
-    assert!(packets.iter().all(|p| p.is_keyframe && p.pts_us == p.dts_us && !p.data.is_empty()));
-    let spec = encoder.get_stream_spec();
-    assert_eq!((spec.sample_rate, spec.channels), (48000, 2));
-    assert!(!spec.extra_data.is_empty());
-    let decoded = decode(&packets, &spec.extra_data);
-    assert_eq!(decoded.len(), packets.len() * 1024);
-    let rms = |range: std::ops::Range<usize>| {
-        (decoded[range.clone()].iter().map(|x| x * x).sum::<f32>() / range.len() as f32).sqrt()
-    };
-    // Decoder output includes one priming frame; avoid transition edges and transform ringing.
-    assert!(rms(4000..10000) > 0.15);
-    assert!(rms(17000..22000) < 0.005, "silence padding must encode silence");
-    assert!(rms(28000..40000) > 0.15);
-    assert!(encoder.flush().unwrap().is_empty());
-}
-#[test]
-fn silence_pump_mixes_microphone_and_preserves_gap_limit() {
-    let e = AacAudioEncoder::new(PcmFormat::SYSTEM, 160).unwrap();
-    e.encode_mic(&sine(0, 4800), PcmFormat::SYSTEM).unwrap();
-    let mut packets = e.pump_silence_to(100000).unwrap();
-    assert_eq!(e.written_samples(), 4800);
-    packets.extend(e.flush().unwrap());
-    let decoded = decode(&packets, &e.get_stream_spec().extra_data);
-    assert!(decoded.iter().any(|x| x.abs() > 0.1), "mic must survive silent system audio");
-    let e = AacAudioEncoder::new(PcmFormat::SYSTEM, 160).unwrap();
-    assert!(e.pump_silence_to(5_000_021).unwrap().is_empty());
-    assert_eq!(e.written_samples(), 0);
-    e.pump_silence_to(5_000_000).unwrap();
-    assert_eq!(e.written_samples(), 240000);
-}
-#[test]
-fn separate_tracks_are_ordered_and_microphone_is_lazy() {
-    let tracks = AudioTracks::new(PcmFormat::SYSTEM, true).unwrap();
-    let specs = tracks.specs();
-    assert_eq!(specs.iter().map(|s| s.name).collect::<Vec<_>>(), ["All audio", "System audio", "Microphone"]);
-    assert!(specs[2].stream.is_none());
-    let packets = tracks.pump_silence_to(100000).unwrap();
-    assert!(packets.iter().all(|p| p.track_index < 2));
-    let mono = PcmFormat { channels: 1, ..PcmFormat::SYSTEM };
-    tracks.encode_mic(&vec![0; 1920], mono, 100000).unwrap();
-    assert!(tracks.specs()[2].stream.is_some());
-    tracks.pump_silence_to(200000).unwrap();
-    tracks.flush().unwrap();
-    let single = AudioTracks::new(PcmFormat::SYSTEM, false).unwrap();
-    assert_eq!(single.specs()[0].name, "Audio");
-}
 
-#[test]
-fn unsupported_pcm_is_rejected_before_native_reads() {
-    for format in [
-        PcmFormat { bits_per_sample: 16, ..PcmFormat::SYSTEM },
-        PcmFormat { bits_per_sample: 24, is_float: false, ..PcmFormat::SYSTEM },
-        PcmFormat { channels: 0, ..PcmFormat::SYSTEM },
-    ] {
-        assert!(AacAudioEncoder::new(format, 160).is_err());
-    }
-}
-#[test]
-fn rnnoise_real_model_processes_one_second_noise() {
-    let model = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../InstantReplay/rnnoise/std.rnnn");
-    assert!(model.is_file(), "required bundled std.rnnn fixture missing: {}", model.display());
-    let mut d = MicDenoiser::new(model);
-    d.enabled = true;
-    let mut seed = 42u32;
-    let mut total = 0;
-    for _ in 0..100 {
-        let mut noise = Vec::with_capacity(3840);
-        for _ in 0..960 {
-            seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-            let v = (seed as f64 / u32::MAX as f64 - 0.5) as f32 * 0.05;
-            noise.extend_from_slice(&v.to_le_bytes());
-        }
-        let out = d.process(&noise, 48000, 2).expect("real arnndn graph must build and process");
-        total += out.len();
-        assert!(out.as_chunks::<4>().0.iter().all(|b| f32::from_le_bytes(*b).is_finite()));
-    }
-    assert!((48000 * 8 - 9600..=48000 * 8 + 9600).contains(&total), "unexpected output byte count {total}");
-    d.enabled = false;
-    assert!(d.process(&[0; 80], 48000, 2).is_none());
-}
 #[test]
 fn qpc_clock_freezes_and_resumes() {
     let c = lag_audio::clock::EngineClock::new();
@@ -177,7 +74,7 @@ fn enumerate_and_open_default_render_loopback_200ms() {
     assert!(devices.iter().all(|d| !d.id.is_empty()));
     // Process bytes synchronously and discard; never persist or play real user audio.
     let options = lag_audio::AudioSourceOptions { microphone_id: Some(String::new()), ..Default::default() };
-    let mut source = lag_audio::WasapiAudioSource::start(options, |_, _| {}, |_, _| {}).unwrap();
+    let mut source = lag_audio::AudioSource::start(options, |_, _| {}, |_, _| {}).unwrap();
     assert!(source.game_format().sample_rate > 0);
     std::thread::sleep(Duration::from_millis(200));
     source.stop();
@@ -292,35 +189,243 @@ fn windows_probe_generated_separate_tracks_selects_all() {
     assert!(report.tracks[0].bitrate > report.tracks[2].bitrate);
 }
 
-fn decode(packets: &[lag_audio::EncodedPacket], extra: &[u8]) -> Vec<f32> {
+/// Opt-in only. No microphone, playback, files or changes to the running recorder.
+#[test]
+#[ignore = "requires LAG_TEST_GAME_PID and Discord"]
+fn live_game_and_discord_stems() {
+    use lag_audio::{clock::EngineClock, tracks::AudioSession, AudioSourceOptions};
+    use std::sync::{Arc, Mutex};
+    let pid = std::env::var("LAG_TEST_GAME_PID").unwrap().parse().unwrap();
+    let packets = Arc::new(Mutex::new([Vec::new(), Vec::new(), Vec::new(), Vec::new()]));
+    let sink = packets.clone();
+    let options = AudioSourceOptions {
+        game_pid: pid,
+        apps_mode: true,
+        apps: vec![("Discord.exe".into(), 1.)],
+        microphone_id: Some(String::new()),
+        ..Default::default()
+    };
+    let mut session = AudioSession::start(options, Default::default(), true, Arc::new(EngineClock::new()), move |p| {
+        sink.lock().unwrap()[p.track_index].push(p.packet);
+    })
+    .unwrap();
+    std::thread::sleep(Duration::from_secs(6));
+    session.finish().unwrap();
+    let specs = session.tracks().specs();
+    assert_eq!(specs.len(), 4);
+    let data = packets.lock().unwrap();
+    assert!(data[2].is_empty());
+    for i in [0, 1, 3] {
+        let stream = specs[i].stream.as_ref().unwrap();
+        let pcm = decode(&data[i], &stream.extra_data);
+        let peak = pcm.iter().fold(0f32, |v, x| v.max(x.abs()));
+        println!("{} packets={} peak={peak}", specs[i].name, data[i].len());
+        assert!(data[i].len() > 250 && data[i].len() == data[0].len());
+    }
+}
+
+/// A helper process for the test below, not a test: plays a sine that is far too quiet to be noticed (-54 dB).
+#[test]
+#[ignore = "helper process of live_sound_follows_the_game"]
+fn tone_player() {
+    use windows::Win32::{Media::Audio::*, System::Com::*};
+    let Ok(freq) = std::env::var("LAG_TONE") else { return };
+    let freq: f64 = freq.parse().unwrap();
     unsafe {
-        let codec = ff::avcodec_find_decoder(ff::AV_CODEC_ID_AAC);
-        assert!(!codec.is_null());
-        let mut ctx = ff::avcodec_alloc_context3(codec);
-        let mut frame = ff::av_frame_alloc();
-        let mut pkt = ff::av_packet_alloc();
-        (*ctx).extradata = ff::av_mallocz(extra.len() + 64).cast();
-        (*ctx).extradata_size = extra.len() as i32;
-        std::ptr::copy_nonoverlapping(extra.as_ptr(), (*ctx).extradata, extra.len());
-        assert_eq!(ff::avcodec_open2(ctx, codec, std::ptr::null_mut()), 0);
-        let mut samples = Vec::new();
-        for p in packets {
-            assert_eq!(ff::av_new_packet(pkt, p.data.len() as i32), 0);
-            std::ptr::copy_nonoverlapping(p.data.as_ptr(), (*pkt).data, p.data.len());
-            assert_eq!(ff::avcodec_send_packet(ctx, pkt), 0);
-            ff::av_packet_unref(pkt);
-            while ff::avcodec_receive_frame(ctx, frame) >= 0 {
-                assert_eq!((*frame).format, ff::AV_SAMPLE_FMT_FLTP);
-                samples.extend_from_slice(std::slice::from_raw_parts(
-                    (*frame).data[0].cast::<f32>(),
-                    (*frame).nb_samples as usize,
-                ));
-                ff::av_frame_unref(frame);
+        CoInitializeEx(None, COINIT_MULTITHREADED).ok().unwrap();
+        let en: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).unwrap();
+        let client: IAudioClient =
+            en.GetDefaultAudioEndpoint(eRender, eConsole).unwrap().Activate(CLSCTX_ALL, None).unwrap();
+        let format = WAVEFORMATEX {
+            wFormatTag: 3,
+            nChannels: 2,
+            nSamplesPerSec: 48000,
+            nAvgBytesPerSec: 384000,
+            nBlockAlign: 8,
+            wBitsPerSample: 32,
+            cbSize: 0,
+        };
+        let flags = AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY;
+        client.Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 2_000_000, 0, &format, None).unwrap();
+        let size = client.GetBufferSize().unwrap();
+        let render: IAudioRenderClient = client.GetService().unwrap();
+        client.Start().unwrap();
+        let mut at = 0u64;
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_secs(60) {
+            let free = size - client.GetCurrentPadding().unwrap();
+            if free > 0 {
+                let out =
+                    std::slice::from_raw_parts_mut(render.GetBuffer(free).unwrap().cast::<f32>(), free as usize * 2);
+                for frame in out.as_chunks_mut::<2>().0 {
+                    *frame = [(at as f64 * freq / 48000. * std::f64::consts::TAU).sin() as f32 * 0.002; 2];
+                    at += 1;
+                }
+                render.ReleaseBuffer(free, 0).unwrap();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+struct Tone(std::process::Child);
+impl Tone {
+    fn start(exe: &std::path::Path, freq: u32) -> Self {
+        use std::os::windows::process::CommandExt;
+        let child = std::process::Command::new(exe)
+            .args(["--exact", "tone_player", "--ignored"])
+            .env("LAG_TONE", freq.to_string())
+            .creation_flags(0x08000000) // CREATE_NO_WINDOW
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(700));
+        Self(child)
+    }
+}
+impl Drop for Tone {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// How loud `freq` is in `pcm` (amplitude, Goertzel).
+fn level(pcm: &[f32], freq: u32) -> f64 {
+    let w = f64::from(freq) / 48000. * std::f64::consts::TAU;
+    let (mut a, mut b) = (0f64, 0f64);
+    for v in pcm {
+        (a, b) = (f64::from(*v) + 2. * w.cos() * a - b, a);
+    }
+    (a * a + b * b - 2. * w.cos() * a * b).max(0.).sqrt() * 2. / pcm.len() as f64
+}
+
+/// The owner's bug of 2026-12-21 with real processes and real WASAPI: ONE session, the recorded game changes,
+/// closes and comes back with a new PID, an app starts late and restarts. No window, no microphone, no files.
+/// cargo test -p lag-audio --test audio live_sound_follows -- --ignored --nocapture
+#[test]
+#[ignore = "plays very quiet tones on the default output"]
+fn live_sound_follows_the_game() {
+    use lag_audio::{clock::EngineClock, tracks::AudioSession, AudioSourceOptions};
+    use std::sync::{Arc, Mutex};
+    const A: u32 = 9000;
+    const B: u32 = 10000;
+    const APP: u32 = 11000;
+    const APP_AGAIN: u32 = 12000;
+    let me = std::env::current_exe().unwrap();
+    let app_exe = me.with_file_name(format!("lag_tone_app_{}.exe", std::process::id()));
+    std::fs::copy(&me, &app_exe).unwrap();
+    let packets = Arc::new(Mutex::new(Vec::new()));
+    let sink = packets.clone();
+    let options = AudioSourceOptions {
+        by_target: true,
+        system_enabled: false,
+        apps: vec![(app_exe.file_name().unwrap().to_string_lossy().into_owned(), 1.)],
+        microphone_id: Some(String::new()),
+        ..Default::default()
+    };
+    let clock = Arc::new(EngineClock::new());
+    let mut session = AudioSession::start(options, Default::default(), true, clock.clone(), move |p| {
+        if p.track_index == 0 {
+            sink.lock().unwrap().push(p.packet);
+        }
+    })
+    .unwrap();
+    // (what is recorded, from, to, the tones that must be heard)
+    let mut parts: Vec<(&str, i64, i64, Vec<u32>)> = Vec::new();
+    let mut part = |name, heard: &[u32]| {
+        // the first moment after a change is the change itself
+        std::thread::sleep(Duration::from_millis(600));
+        let from = clock.engine_now_us();
+        std::thread::sleep(Duration::from_millis(1500));
+        parts.push((name, from, clock.engine_now_us(), heard.to_vec()));
+    };
+    let a = Tone::start(&me, A);
+    part("desktop, game A runs unrecorded", &[]);
+    session.set_game(a.0.id());
+    part("game A", &[A]);
+    let app = Tone::start(&app_exe, APP);
+    std::thread::sleep(Duration::from_secs(4));
+    part("game A, the app started late", &[A, APP]);
+    drop(a);
+    session.set_game(0);
+    part("desktop", &[]);
+    let b = Tone::start(&me, B);
+    session.set_game(b.0.id());
+    part("game B", &[B, APP]);
+    drop(app);
+    let app = Tone::start(&app_exe, APP_AGAIN);
+    std::thread::sleep(Duration::from_secs(4));
+    part("game B, the app restarted", &[B, APP_AGAIN]);
+    let a = Tone::start(&me, A);
+    session.set_game(a.0.id());
+    part("game A again, B still plays", &[A, APP_AGAIN]);
+    drop((a, b, app));
+    session.finish().unwrap();
+    let _ = std::fs::remove_file(&app_exe);
+
+    let packets = packets.lock().unwrap();
+    assert!(packets.windows(2).all(|w| (w[1].pts_us - w[0].pts_us - 21333).abs() <= 1), "a hole in the track");
+    let pcm = decode(&packets, &session.tracks().specs()[0].stream.as_ref().unwrap().extra_data);
+    let mut wrong = Vec::new();
+    for (name, from, to, heard) in parts {
+        let at = |us: i64| ((us - packets[0].pts_us) * 48 / 1000) as usize;
+        let part = &pcm[at(from)..at(to).min(pcm.len())];
+        let levels: Vec<_> = [A, B, APP, APP_AGAIN].iter().map(|f| (*f, level(part, *f))).collect();
+        println!("{name}: {}", levels.iter().map(|(f, l)| format!("{f} Hz {l:.5}")).collect::<Vec<_>>().join("  "));
+        for (f, l) in levels {
+            if if heard.contains(&f) { l < 0.0010 } else { l > 0.0001 } {
+                wrong.push(format!("{name}: {f} Hz = {l:.5}"));
             }
         }
-        ff::av_packet_free(&mut pkt);
-        ff::av_frame_free(&mut frame);
-        ff::avcodec_free_context(&mut ctx);
-        samples
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The same with "the desktop = everything the PC plays" switched on: the whole system on the desktop, only the
+/// game while a game is recorded.
+#[test]
+#[ignore = "plays very quiet tones on the default output"]
+fn live_desktop_records_everything_and_a_game_only_itself() {
+    use lag_audio::{clock::EngineClock, tracks::AudioSession, AudioSourceOptions};
+    use std::sync::{Arc, Mutex};
+    let me = std::env::current_exe().unwrap();
+    let packets = Arc::new(Mutex::new(Vec::new()));
+    let sink = packets.clone();
+    let options = AudioSourceOptions { by_target: true, microphone_id: Some(String::new()), ..Default::default() };
+    let clock = Arc::new(EngineClock::new());
+    let mut session = AudioSession::start(options, Default::default(), true, clock.clone(), move |p| {
+        if p.track_index == 0 {
+            sink.lock().unwrap().push(p.packet);
+        }
+    })
+    .unwrap();
+    let game = Tone::start(&me, 13000);
+    let other = Tone::start(&me, 14000);
+    let mut at = Vec::new();
+    for pid in [0, game.0.id(), 0] {
+        session.set_game(pid);
+        std::thread::sleep(Duration::from_millis(600));
+        let from = clock.engine_now_us();
+        std::thread::sleep(Duration::from_millis(1500));
+        at.push((from, clock.engine_now_us()));
+    }
+    drop((game, other));
+    session.finish().unwrap();
+    let packets = packets.lock().unwrap();
+    let pcm = decode(&packets, &session.tracks().specs()[0].stream.as_ref().unwrap().extra_data);
+    let levels: Vec<_> = at
+        .into_iter()
+        .map(|(from, to)| {
+            let i = |us: i64| ((us - packets[0].pts_us) * 48 / 1000) as usize;
+            let part = &pcm[i(from)..i(to).min(pcm.len())];
+            (level(part, 13000), level(part, 14000))
+        })
+        .collect();
+    println!("desktop, game, desktop (game / other program): {levels:.5?}");
+    for desktop in [levels[0], levels[2]] {
+        assert!(desktop.0 > 0.0005 && desktop.1 > 0.0005, "{levels:?}");
+    }
+    assert!(levels[1].0 > 0.0010 && levels[1].1 < 0.0001, "{levels:?}");
 }

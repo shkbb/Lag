@@ -21,35 +21,38 @@ import "../fonts/Inter-SemiBoldItalic.ttf";
 import "../fonts/Inter-BoldItalic.ttf";
 
 export global Theme {
-    // ── Theme mode ("dark" | "light" | "system" | "neon") — matches App.SetTheme(string? mode) ──
+    // ── Theme mode ("dark" | "light" | "system" | "winter") — matches App.SetTheme(string? mode) ──
     in-out property <string> mode: "dark";
     // Optional host-driven override for "system" when platform ColorScheme is unknown.
     in-out property <bool> system-is-dark: true;
-    out property <bool> is-dark: mode == "dark" || mode == "neon" ? true : mode == "light" ? false : (Palette.color-scheme == ColorScheme.light ? false : Palette.color-scheme == ColorScheme.dark ? true : system-is-dark);
-    // "Neon" (2026-11-18): a dark theme with its own accent and violet surfaces, see neon tokens below.
-    out property <bool> is-neon: mode == "neon";
-    // page backgrounds: transparent in Neon so the backdrop (sunset, skyline, palms) behind the pages shows
-    out property <color> page-bg: is-neon ? #00000000 : surface-app;
+    out property <bool> is-dark: mode == "dark" || mode == "winter" ? true : mode == "light" ? false : (Palette.color-scheme == ColorScheme.light ? false : Palette.color-scheme == ColorScheme.dark ? true : system-is-dark);
+    // GTA VI, the seasonal theme of 2.0 - 2.2, is gone. The name (and theme/neon-backdrop.jpg, now one pixel) stays for
+    // themes made then, which hold their own copies of Lag's files.
+    out property <bool> is-neon: false;
+    // "Winter" (2026-12-23): a dark theme too, in ice blue over a night of northern lights and snow.
+    out property <bool> is-winter: mode == "winter";
+    // page backgrounds: transparent in Winter so the backdrop (a picture) behind the pages shows
+    out property <color> page-bg: is-winter ? #00000000 : surface-app;
     // pressed-button veil on neutral surfaces: light on dark themes (dark on dark barely shows), dark on light
     out property <color> press-veil: is-dark ? #FFFFFF1F : #00000021;
 
     // ═══════════════════════════════════════════════════════════════════════
     // Palette.axaml — Brand Accent
     // ═══════════════════════════════════════════════════════════════════════
-    out property <color> accent-color: is-neon ? #FF4FA3 : is-dark ? #22D3EE : #A9722E;
-    out property <color> accent: is-neon ? #FF4FA3 : is-dark ? #22D3EE : #A9722E;
-    out property <color> accent-dim: is-neon ? #FF4FA31F : is-dark ? #22D3EE1F : #A9722E29;
-    out property <color> accent-ring: is-neon ? #FF4FA352 : is-dark ? #22D3EE52 : #A9722E5C;
-    out property <color> accent-hover: is-neon ? #FF4FA380 : is-dark ? #22D3EE80 : #946228;
-    out property <color> accent-text: is-neon ? #FF9CCB : is-dark ? #7BE7F5 : #7C5320;
-    out property <color> on-accent: is-neon ? #2A0A1C : is-dark ? #06222A : #FBF4E8;
+    out property <color> accent-color: is-winter ? #7CC8FF : is-dark ? #22D3EE : #A9722E;
+    out property <color> accent: is-winter ? #7CC8FF : is-dark ? #22D3EE : #A9722E;
+    out property <color> accent-dim: is-winter ? #7CC8FF1F : is-dark ? #22D3EE1F : #A9722E29;
+    out property <color> accent-ring: is-winter ? #7CC8FF52 : is-dark ? #22D3EE52 : #A9722E5C;
+    out property <color> accent-hover: is-winter ? #7CC8FF80 : is-dark ? #22D3EE80 : #946228;
+    out property <color> accent-text: is-winter ? #B5E1FF : is-dark ? #7BE7F5 : #7C5320;
+    out property <color> on-accent: is-winter ? #06202F : is-dark ? #06222A : #FBF4E8;
 
     // ── Surfaces ──
-    out property <color> surface-app: is-neon ? #120B1E : is-dark ? #0C0D11 : #EAE3D1;
-    out property <color> surface-card: is-neon ? #1A1128 : is-dark ? #14161C : #F8F4EA;
-    out property <color> surface-input: is-neon ? #221634 : is-dark ? #1A1D25 : #E2D6BA;
-    out property <color> surface-hover: is-neon ? #281A3D : is-dark ? #1E222B : #E2DAC4;
-    out property <color> surface-hover-2: is-neon ? #2D1F45 : is-dark ? #22262F : #DCD3BB;
+    out property <color> surface-app: is-winter ? #0A1521 : is-dark ? #0C0D11 : #EAE3D1;
+    out property <color> surface-card: is-winter ? #101F2E : is-dark ? #14161C : #F8F4EA;
+    out property <color> surface-input: is-winter ? #172B3F : is-dark ? #1A1D25 : #E2D6BA;
+    out property <color> surface-hover: is-winter ? #1B3147 : is-dark ? #1E222B : #E2DAC4;
+    out property <color> surface-hover-2: is-winter ? #1F384F : is-dark ? #22262F : #DCD3BB;
 
     // ── Borders ──
     out property <color> border-faint: is-dark ? #FFFFFF0E : #2A24150F;
@@ -75,99 +78,99 @@ export global Theme {
     out property <color> status-idle: is-dark ? #5D646C : #A99F88;
 
     // ── Parallel Brush Set (DarkTheme.axaml + Views) ──
-    out property <color> sidebar-brush: is-neon ? #0F0918 : is-dark ? #0C0E11 : #EAE3D1;
-    out property <color> main-brush: is-neon ? #160E24 : is-dark ? #12151A : #F1EBDC;
-    out property <color> surface-brush: is-neon ? #2A1D40 : is-dark ? #20252D : #EBE4D2;
-    out property <color> surface-hover-brush: is-neon ? #33244C : is-dark ? #272D36 : #E2DAC4;
-    out property <color> card-brush: is-neon ? #1E1430 : is-dark ? #181C23 : #F8F4EA;
-    out property <color> card-hover-brush: is-neon ? #241839 : is-dark ? #1C2129 : #FCF8EF;
-    out property <color> seg-sel-brush: is-neon ? #392A55 : is-dark ? #2A313B : #F8F4EA;
-    out property <color> video-brush: is-neon ? #08050D : is-dark ? #07090C : #16140E;
-    out property <color> accent-brush: is-neon ? #FF4FA3 : is-dark ? #22D3EE : #A9722E;
-    out property <color> accent-hover-brush: is-neon ? #FF73B8 : is-dark ? #4ADDF2 : #946228;
-    out property <color> on-accent-brush: is-neon ? #2A0A1C : is-dark ? #0A0C0F : #FBF4E8;
+    out property <color> sidebar-brush: is-winter ? #081019 : is-dark ? #0C0E11 : #EAE3D1;
+    out property <color> main-brush: is-winter ? #0D1A28 : is-dark ? #12151A : #F1EBDC;
+    out property <color> surface-brush: is-winter ? #1B3247 : is-dark ? #20252D : #EBE4D2;
+    out property <color> surface-hover-brush: is-winter ? #223E56 : is-dark ? #272D36 : #E2DAC4;
+    out property <color> card-brush: is-winter ? #132435 : is-dark ? #181C23 : #F8F4EA;
+    out property <color> card-hover-brush: is-winter ? #182E42 : is-dark ? #1C2129 : #FCF8EF;
+    out property <color> seg-sel-brush: is-winter ? #294962 : is-dark ? #2A313B : #F8F4EA;
+    out property <color> video-brush: is-winter ? #040A11 : is-dark ? #07090C : #16140E;
+    out property <color> accent-brush: is-winter ? #7CC8FF : is-dark ? #22D3EE : #A9722E;
+    out property <color> accent-hover-brush: is-winter ? #9AD6FF : is-dark ? #4ADDF2 : #946228;
+    out property <color> on-accent-brush: is-winter ? #06202F : is-dark ? #0A0C0F : #FBF4E8;
 
-    // main call-to-action buttons: a sunset gradient in Neon, the plain accent elsewhere
-    out property <brush> cta-brush: is-neon ? @linear-gradient(90deg, #FF4FA3 0%, #FF8A4C 100%) : accent-brush;
-    out property <brush> cta-hover-brush: is-neon ? @linear-gradient(90deg, #FF73B8 0%, #FFA36B 100%) : accent-hover-brush;
+    // main call-to-action buttons: a theme may give them a gradient of their own
+    out property <brush> cta-brush: accent-brush;
+    out property <brush> cta-hover-brush: accent-hover-brush;
     out property <color> danger-brush: is-dark ? #F0464C : #D83E44;
     out property <color> danger-hover-brush: is-dark ? #F35F64 : #C5353B;
     out property <color> fg-brush: is-dark ? #E7EAEE : #2A2820;
     out property <color> fg-2-brush: is-dark ? #9AA3AD : #6E6A5A;
     out property <color> fg-3-brush: is-dark ? #6A7380 : #A39D86;
-    out property <color> empty-icon-brush: is-neon ? #4A3A66 : is-dark ? #3E4754 : #C9C2AC;
+    out property <color> empty-icon-brush: is-winter ? #3B5A73 : is-dark ? #3E4754 : #C9C2AC;
     out property <color> divider-6-brush: is-dark ? #FFFFFF0F : #2A241514;
     out property <color> divider-5-brush: is-dark ? #FFFFFF0D : #2A241511;
-    out property <color> overlay-85-brush: is-neon ? #08050DD9 : is-dark ? #0A0C0FD9 : #0A0C0FD9;
-    out property <color> overlay-88-brush: is-neon ? #08050DE0 : is-dark ? #0A0C0FE0 : #0A0C0FE0;
-    out property <color> player-bar-brush: is-neon ? #08050DD1 : is-dark ? #0A0C0FD1 : #F8F4EAEB;
+    out property <color> overlay-85-brush: is-winter ? #040A11D9 : is-dark ? #0A0C0FD9 : #0A0C0FD9;
+    out property <color> overlay-88-brush: is-winter ? #040A11E0 : is-dark ? #0A0C0FE0 : #0A0C0FE0;
+    out property <color> player-bar-brush: is-winter ? #040A11D1 : is-dark ? #0A0C0FD1 : #F8F4EAEB;
     out property <color> hover-veil-brush: is-dark ? #FFFFFF0A : #2A24150C;
     out property <color> track-14-brush: is-dark ? #FFFFFF24 : #2A241526;
     out property <color> volume-fill-brush: is-dark ? #AEB6C0 : #8F8770;
 
     // ── Legacy Aliases ──
-    out property <color> status-ready-brush: is-neon ? #2DE2C5 : is-dark ? #22D3EE : #A9722E;
+    out property <color> status-ready-brush: is-winter ? #7BE8CF : is-dark ? #22D3EE : #A9722E;
     out property <color> status-recording-brush: is-dark ? #F0464C : #D83E44;
     out property <color> text-primary-brush: is-dark ? #E7EAEE : #2A2820;
     out property <color> text-secondary-brush: is-dark ? #9AA3AD : #6E6A5A;
     out property <color> text-dim-brush: is-dark ? #6A7380 : #A39D86;
-    out property <color> bg-dark-brush: is-neon ? #160E24 : is-dark ? #12151A : #F1EBDC;
-    out property <color> accent-cyan-brush: is-neon ? #2DE2C5 : is-dark ? #22D3EE : #A9722E;
+    out property <color> bg-dark-brush: is-winter ? #0D1A28 : is-dark ? #12151A : #F1EBDC;
+    out property <color> accent-cyan-brush: is-winter ? #7BE8CF : is-dark ? #22D3EE : #A9722E;
 
     // ── Tokenised Hovers / Tracks ──
-    out property <color> nav-hover-brush: is-neon ? #1B1229 : is-dark ? #14181E : #E2DAC4;
-    out property <color> seg-hover-brush: is-neon ? #2B1E42 : is-dark ? #20262E : #E2DAC4;
+    out property <color> nav-hover-brush: is-winter ? #11212F : is-dark ? #14181E : #E2DAC4;
+    out property <color> seg-hover-brush: is-winter ? #1C344A : is-dark ? #20262E : #E2DAC4;
     out property <color> popup-border-brush: is-dark ? #FFFFFF1F : #2A241524;
-    out property <color> text-selection-brush: is-neon ? #FF4FA359 : is-dark ? #22D3EE59 : #A9722E5C;
+    out property <color> text-selection-brush: is-winter ? #7CC8FF59 : is-dark ? #22D3EE59 : #A9722E5C;
     out property <color> transport-hover-brush: is-dark ? #FFFFFF1A : #2A24151A;
     out property <color> scroll-thumb-brush: is-dark ? #FFFFFF59 : #2A241555;
     out property <color> scroll-thumb-pressed-brush: is-dark ? #FFFFFF8C : #2A241588;
 
     // ── Fluent Control Overrides (ToggleSwitch / ComboBox / MenuFlyout / ToolTip) ──
-    out property <color> toggle-switch-fill-on: is-neon ? #FF4FA3 : is-dark ? #22D3EE : #A9722E;
-    out property <color> toggle-switch-fill-on-pointer-over: is-neon ? #FF73B8 : is-dark ? #4ADDF2 : #B5803A;
-    out property <color> toggle-switch-fill-on-pressed: is-neon ? #FF4FA3 : is-dark ? #22D3EE : #A9722E;
-    out property <color> toggle-switch-stroke-on: is-neon ? #FF4FA3 : is-dark ? #22D3EE : #A9722E;
-    out property <color> toggle-switch-stroke-on-pointer-over: is-neon ? #FF73B8 : is-dark ? #4ADDF2 : #B5803A;
-    out property <color> toggle-switch-stroke-on-pressed: is-neon ? #FF4FA3 : is-dark ? #22D3EE : #A9722E;
+    out property <color> toggle-switch-fill-on: is-winter ? #7CC8FF : is-dark ? #22D3EE : #A9722E;
+    out property <color> toggle-switch-fill-on-pointer-over: is-winter ? #9AD6FF : is-dark ? #4ADDF2 : #B5803A;
+    out property <color> toggle-switch-fill-on-pressed: is-winter ? #7CC8FF : is-dark ? #22D3EE : #A9722E;
+    out property <color> toggle-switch-stroke-on: is-winter ? #7CC8FF : is-dark ? #22D3EE : #A9722E;
+    out property <color> toggle-switch-stroke-on-pointer-over: is-winter ? #9AD6FF : is-dark ? #4ADDF2 : #B5803A;
+    out property <color> toggle-switch-stroke-on-pressed: is-winter ? #7CC8FF : is-dark ? #22D3EE : #A9722E;
     out property <color> toggle-switch-knob-fill-on: #FFFFFF;
     out property <color> toggle-switch-knob-fill-on-pointer-over: #FFFFFF;
     out property <color> toggle-switch-knob-fill-on-pressed: #FFFFFF;
-    out property <color> toggle-switch-fill-off: is-neon ? #2A1D40 : is-dark ? #20252D : #DCD2B8;
-    out property <color> toggle-switch-fill-off-pointer-over: is-neon ? #33244C : is-dark ? #272D36 : #D3C8AB;
-    out property <color> toggle-switch-fill-off-pressed: is-neon ? #33244C : is-dark ? #272D36 : #D3C8AB;
-    out property <color> toggle-switch-stroke-off: is-neon ? #2A1D40 : is-dark ? #20252D : #C9BFA2;
-    out property <color> toggle-switch-stroke-off-pointer-over: is-neon ? #33244C : is-dark ? #272D36 : #BFB495;
-    out property <color> toggle-switch-stroke-off-pressed: is-neon ? #33244C : is-dark ? #272D36 : #BFB495;
+    out property <color> toggle-switch-fill-off: is-winter ? #1B3247 : is-dark ? #20252D : #DCD2B8;
+    out property <color> toggle-switch-fill-off-pointer-over: is-winter ? #223E56 : is-dark ? #272D36 : #D3C8AB;
+    out property <color> toggle-switch-fill-off-pressed: is-winter ? #223E56 : is-dark ? #272D36 : #D3C8AB;
+    out property <color> toggle-switch-stroke-off: is-winter ? #1B3247 : is-dark ? #20252D : #C9BFA2;
+    out property <color> toggle-switch-stroke-off-pointer-over: is-winter ? #223E56 : is-dark ? #272D36 : #BFB495;
+    out property <color> toggle-switch-stroke-off-pressed: is-winter ? #223E56 : is-dark ? #272D36 : #BFB495;
     out property <color> toggle-switch-knob-fill-off: is-dark ? #9AA3AD : #8A8068;
     out property <color> toggle-switch-knob-fill-off-pointer-over: is-dark ? #B6BEC7 : #756B54;
     out property <color> toggle-switch-knob-fill-off-pressed: is-dark ? #B6BEC7 : #756B54;
 
-    out property <color> combo-box-drop-down-background: is-neon ? #1E1430 : is-dark ? #181C23 : #F8F4EA;
+    out property <color> combo-box-drop-down-background: is-winter ? #132435 : is-dark ? #181C23 : #F8F4EA;
     out property <color> combo-box-drop-down-border-brush: is-dark ? #FFFFFF1F : #2A241524;
     out property <color> combo-box-drop-down-glyph-foreground: is-dark ? #9AA3AD : #6E6A5A;
 
-    out property <color> menu-flyout-presenter-background: is-neon ? #1E1430 : is-dark ? #181C23 : #F8F4EA;
+    out property <color> menu-flyout-presenter-background: is-winter ? #132435 : is-dark ? #181C23 : #F8F4EA;
     out property <color> menu-flyout-presenter-border-brush: is-dark ? #FFFFFF1F : #2A241524;
     out property <color> menu-flyout-item-background: transparent;
-    out property <color> menu-flyout-item-background-pointer-over: is-neon ? #33244C : is-dark ? #272D36 : #E2DAC4;
-    out property <color> menu-flyout-item-background-pressed: is-neon ? #392A55 : is-dark ? #2A313B : #DCD3BB;
+    out property <color> menu-flyout-item-background-pointer-over: is-winter ? #223E56 : is-dark ? #272D36 : #E2DAC4;
+    out property <color> menu-flyout-item-background-pressed: is-winter ? #294962 : is-dark ? #2A313B : #DCD3BB;
     out property <color> menu-flyout-item-foreground: is-dark ? #E7EAEE : #2A2820;
     out property <color> menu-flyout-item-foreground-pointer-over: is-dark ? #E7EAEE : #2A2820;
     out property <color> menu-flyout-item-foreground-pressed: is-dark ? #E7EAEE : #2A2820;
     out property <color> menu-flyout-separator-background: is-dark ? #FFFFFF0F : #2A241514;
 
-    out property <color> tool-tip-background: is-neon ? #2A1D40 : is-dark ? #20252D : #EBE4D2;
+    out property <color> tool-tip-background: is-winter ? #1B3247 : is-dark ? #20252D : #EBE4D2;
     out property <color> tool-tip-foreground: is-dark ? #E7EAEE : #2A2820;
     out property <color> tool-tip-border-brush: is-dark ? #FFFFFF1F : #2A241524;
 
-    out property <color> system-accent-color: is-neon ? #FF4FA3 : is-dark ? #22D3EE : #A9722E;
-    out property <color> system-accent-color-light-1: is-neon ? #FF73B8 : is-dark ? #4DDDF2 : #BC8A45;
-    out property <color> system-accent-color-light-2: is-neon ? #FF9CCB : is-dark ? #7BE7F5 : #CDA268;
-    out property <color> system-accent-color-light-3: is-neon ? #FFC4E0 : is-dark ? #A7F0F9 : #DDBC92;
-    out property <color> system-accent-color-dark-1: is-neon ? #E0388A : is-dark ? #18B8D6 : #946228;
-    out property <color> system-accent-color-dark-2: is-neon ? #C02A74 : is-dark ? #129BB8 : #7C5320;
-    out property <color> system-accent-color-dark-3: is-neon ? #9A1F5D : is-dark ? #0C7E96 : #614019;
+    out property <color> system-accent-color: is-winter ? #7CC8FF : is-dark ? #22D3EE : #A9722E;
+    out property <color> system-accent-color-light-1: is-winter ? #9AD6FF : is-dark ? #4DDDF2 : #BC8A45;
+    out property <color> system-accent-color-light-2: is-winter ? #B5E1FF : is-dark ? #7BE7F5 : #CDA268;
+    out property <color> system-accent-color-light-3: is-winter ? #D9F0FF : is-dark ? #A7F0F9 : #DDBC92;
+    out property <color> system-accent-color-dark-1: is-winter ? #4A9FDB : is-dark ? #18B8D6 : #946228;
+    out property <color> system-accent-color-dark-2: is-winter ? #2F7BB3 : is-dark ? #129BB8 : #7C5320;
+    out property <color> system-accent-color-dark-3: is-winter ? #245F8C : is-dark ? #0C7E96 : #614019;
 
     // ═══════════════════════════════════════════════════════════════════════
     // App.axaml Slider Overrides & View-Level Semantic / Fixed Colours
@@ -176,7 +179,7 @@ export global Theme {
     out property <color> slider-thumb-background-pointer-over: #FFFFFF;
     out property <color> slider-thumb-background-pressed: #FFFFFF;
     out property <color> slider-thumb-background-disabled: #FFFFFF;
-    out property <color> slider-track-value-fill-disabled: is-neon ? #FF4FA359 : is-dark ? #22D3EE59 : #A9722E59;
+    out property <color> slider-track-value-fill-disabled: is-winter ? #7CC8FF59 : is-dark ? #22D3EE59 : #A9722E59;
     out property <color> slider-track-fill-disabled: #FFFFFF24;
 
     // UiConverters.cs IntensityToBrushConverter + SettingsView
@@ -194,30 +197,30 @@ export global Theme {
     // Overlay scrims, thumbnails, HUD, Toast, TrimRangeBar
     out property <color> stats-hud-bg: #0E1116D1;
     out property <color> stats-hud-border: #FFFFFF33;
-    out property <color> toast-bg: is-neon ? #1E1430F0 : is-dark ? #181C23F0 : #F8F4EAF0;
+    out property <color> toast-bg: is-winter ? #132435F0 : is-dark ? #181C23F0 : #F8F4EAF0;
     out property <color> modal-scrim: #000000B0;
     out property <color> crop-shade: #00000099;
-    out property <color> timeline-bg: is-neon ? #150D22 : is-dark ? #10151B : #D6CBB2;
-    out property <color> timeline-shade: is-neon ? #08050DB3 : is-dark ? #0A0C0FB3 : #EAE3D1C7;
-    out property <color> thumb-placeholder-bg: is-neon ? #1C1229 : is-dark ? #16181E : #DCD3BB;
+    out property <color> timeline-bg: is-winter ? #0C1824 : is-dark ? #10151B : #D6CBB2;
+    out property <color> timeline-shade: is-winter ? #040A11B3 : is-dark ? #0A0C0FB3 : #EAE3D1C7;
+    out property <color> thumb-placeholder-bg: is-winter ? #122231 : is-dark ? #16181E : #DCD3BB;
     // light theme: cream glass chips over the thumbnail (were dark chips with dark text, owner 2026-11-17)
-    out property <color> card-badge-bg: is-neon ? #120B1EB3 : is-dark ? #0C0D11B3 : #F8F4EAD9;
-    out property <color> card-badge-hover-bg: is-neon ? #120B1EC7 : is-dark ? #0C0D11C7 : #F8F4EAF0;
+    out property <color> card-badge-bg: is-winter ? #0A1521B3 : is-dark ? #0C0D11B3 : #F8F4EAD9;
+    out property <color> card-badge-hover-bg: is-winter ? #0A1521C7 : is-dark ? #0C0D11C7 : #F8F4EAF0;
     out property <color> card-badge-fg: is-dark ? #FFFFFF : #2A2820;
-    out property <color> card-ov-bg: is-neon ? #221634EB : is-dark ? #1A1D25EB : #F8F4EAEB;
+    out property <color> card-ov-bg: is-winter ? #172B3FEB : is-dark ? #1A1D25EB : #F8F4EAEB;
     out property <color> play-overlay-bg: #0000008C;
-    out property <color> filter-hover-bg: is-neon ? #2B1E42 : is-dark ? #20262E : #E2DAC4;
-    out property <color> trim-body: is-neon ? #2E1F47 : is-dark ? #232C36 : #E2D6BA;
-    out property <color> trim-body-muted: is-neon ? #22173A : is-dark ? #1A1F27 : #ECE6D6;
-    out property <color> trim-wave: is-neon ? #6A4A8E : is-dark ? #415061 : #B9A784;
-    out property <color> trim-wave-muted: is-neon ? #392A55 : is-dark ? #2A313B : #D9CFB8;
-    out property <color> trim-handle: is-neon ? #FF4FA3 : is-dark ? #22D3EE : #A9722E; // accent: bronze handles on the light theme
+    out property <color> filter-hover-bg: is-winter ? #1C344A : is-dark ? #20262E : #E2DAC4;
+    out property <color> trim-body: is-winter ? #20394F : is-dark ? #232C36 : #E2D6BA;
+    out property <color> trim-body-muted: is-winter ? #152A3C : is-dark ? #1A1F27 : #ECE6D6;
+    out property <color> trim-wave: is-winter ? #4D7695 : is-dark ? #415061 : #B9A784;
+    out property <color> trim-wave-muted: is-winter ? #294962 : is-dark ? #2A313B : #D9CFB8;
+    out property <color> trim-handle: is-winter ? #7CC8FF : is-dark ? #22D3EE : #A9722E; // accent: bronze handles on the light theme
     out property <color> trim-handle-muted: is-dark ? #FFFFFF55 : #2A241540;
     // audio lane chips (name + mute, volume) floating over the lane
-    out property <color> lane-chip-bg: is-neon ? #08050DD9 : is-dark ? #0A0C0FD9 : #F8F4EAE6;
+    out property <color> lane-chip-bg: is-winter ? #040A11D9 : is-dark ? #0A0C0FD9 : #F8F4EAE6;
     out property <color> lane-chip-fg: is-dark ? #E7EAEE : #2A2820;
     out property <color> lane-chip-fg-2: is-dark ? #9AA3AD : #6E6A5A;
-    out property <color> trim-notch: is-neon ? #08050DA6 : is-dark ? #0A0C0FA6 : #FBF4E8D9;
+    out property <color> trim-notch: is-winter ? #040A11A6 : is-dark ? #0A0C0FA6 : #FBF4E8D9;
 
     // ── Gradients (LibraryView.axaml:376-380) ──
     // Avalonia StartPoint="0%,100%" EndPoint="0%,0%" (bottom to top) = 0deg in Slint.

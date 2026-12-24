@@ -140,7 +140,8 @@ Next steps of phase 1:
   re-exports the twin (`pub use ui_twin::*`, `TwinComponent as ComponentHandle`, `crate::Weak`), 37 files changed
   only their imports. `ui_twin::load_builtin()` compiles `ui\app.slint` first thing in `main` (also for
   `--ui-check` / `--snapshot` / `--gpu-check`); a failure shows an error box and logs `[Startup] UI failed to load`.
-  The in-game stats HUD (`StatsHud`, was a separate `slint!` macro) is part of the themed UI now.
+  The in-game stats HUD (`StatsHud`, was a separate `slint!` macro) is part of the themed UI now; since 3.0 also the
+  strip over the game (`GameStripWindow`, `shell/strip.rs`).
   `tools/package.ps1` ships `ui\` (111 files, 3 MB) next to Lag.exe; the exe shrank 31.2 -> 27.8 MB.
 - DONE step 2: `--ui-check` full (53) + languages (119) on the twin, compared pixel by pixel with the compiled
   build's shots at the same theme: every difference is data (cloud preview cards created "now" swap places, the
@@ -330,3 +331,10 @@ frames. All of it is plain theme code now:
   set shows its default (`playing` on). Compile errors show the first three lines and "… +N".
 - Verified headless: three animations and two videos (one VP9 with alpha over a checker) play in the app; + Picture
   and + Video play on the canvas, Ctrl+Z takes them out and the file they brought goes at close.
+
+## 18. Seasonal themes (2026-12-23)
+
+GTA VI was a seasonal theme and is gone since 3.0.0; winter ends after 10 January 2027 (`lag_core::settings::WINTER_ENDS`,
+one date for the window and the terminal edition). `color_themes()` is what there is to choose from, `retire_themes()` moves
+whoever still has an ended one to System at start. `Theme.is-neon` (always false) and a one-pixel `theme/neon-backdrop.jpg`
+stay: themes made before 3.0 hold their own copies of files that name them.

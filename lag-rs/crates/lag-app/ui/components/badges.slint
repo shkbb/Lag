@@ -16,7 +16,8 @@ export component RecommendedBadge {
 
             Text {
                 text: root.text;
-                color: #FFFFFF;
+                // white is unreadable on the ice blue of Winter
+                color: Theme.mode == "winter" ? Theme.on-accent : #FFFFFF;
                 font-family: Theme.font-ui;
                 font-size: Theme.font-size-badge;
                 font-weight: Theme.font-weight-semibold;

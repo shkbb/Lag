@@ -10,17 +10,17 @@ pub trait DateFormatProvider {
     fn format_dddd(&self, date: NaiveDate) -> String;
 }
 
-pub(super) struct Win32DateFormatter;
+pub(super) struct AppDateFormatter;
 
-impl DateFormatProvider for Win32DateFormatter {
+impl DateFormatProvider for AppDateFormatter {
     fn format_d_mmm(&self, date: NaiveDate) -> String {
-        win32_date_format(date, "d MMM").unwrap_or_else(|| date.format("%-d %b").to_string())
+        date_text(date, "d MMM")
     }
     fn format_d_mmmm(&self, date: NaiveDate) -> String {
-        win32_date_format(date, "d MMMM").unwrap_or_else(|| date.format("%-d %B").to_string())
+        date_text(date, "d MMMM")
     }
     fn format_dddd(&self, date: NaiveDate) -> String {
-        win32_date_format(date, "dddd").unwrap_or_else(|| date.format("%A").to_string())
+        date_text(date, "dddd")
     }
 }
 

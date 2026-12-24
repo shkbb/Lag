@@ -1,0 +1,73 @@
+// The layout of several screens in one video (Settings > Video): what stands here is what the video becomes.
+// Rust (views/settings/screens.rs) owns the places; a box only tells how it is dragged.
+import { Theme } from "../../theme/tokens.slint";
+import { ScreenBoxData } from "../../api/types.slint";
+export { ScreenBoxData }
+
+component ScreenBox inherits Rectangle {
+    in property <ScreenBoxData> data;
+    in property <bool> selected;
+    callback grabbed();
+    // which edges are held (1 left, 2 right, 4 top, 8 bottom; 0 = the whole box), how far the pointer went
+    callback dragged(int, length, length);
+    callback dropped();
+    property <length> start-x;
+    property <length> start-y;
+    property <int> edges;
+    property <length> zone: min(12px, min(self.width, self.height) / 4);
+    function edges-at(x: length, y: length) -> int {
+        return (x <= root.zone ? 1 : x >= root.width - root.zone ? 2 : 0) + (y <= root.zone ? 4 : y >= root.height - root.zone ? 8 : 0);
+    }
+    background: Theme.surface-card;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.accent.with-alpha(0.45);
+    border-radius: 3px;
+    clip: true;
+    Rectangle { background: Theme.accent-dim; opacity: root.selected ? 1 : ta.has-hover ? 0.85 : 0.6; animate opacity { duration: Theme.dur-chip; } }
+    VerticalLayout {
+        alignment: center; spacing: 1px;
+        Text { text: root.data.name; color: Theme.text-hi; font-size: min(22px, max(11px, root.height / 5)); font-weight: 700; horizontal-alignment: center; overflow: elide; }
+        if root.height > 54px && root.width > 74px: Text { text: root.data.size; color: Theme.text-mid; font-size: 11px; horizontal-alignment: center; overflow: elide; }
+    }
+    ta := TouchArea {
+        property <int> over: root.edges-at(self.mouse-x, self.mouse-y);
+        mouse-cursor: self.over == 5 || self.over == 10 ? nwse-resize : self.over == 6 || self.over == 9 ? nesw-resize
+            : self.over == 1 || self.over == 2 ? ew-resize : self.over == 4 || self.over == 8 ? ns-resize : move;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                root.edges = root.edges-at(self.mouse-x, self.mouse-y);
+                root.start-x = self.mouse-x + root.x; root.start-y = self.mouse-y + root.y;
+                root.grabbed();
+            }
+            if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel { root.dropped(); }
+        }
+        moved => {
+            if self.pressed { root.dragged(root.edges, self.mouse-x + root.x - root.start-x, self.mouse-y + root.y - root.start-y); }
+        }
+    }
+}
+
+export component ScreensStage inherits Rectangle {
+    in property <[ScreenBoxData]> boxes;
+    in property <float> aspect: 16 / 9;
+    in property <int> selected: -1;
+    callback grabbed(int);
+    // in parts of the picture (0..1)
+    callback dragged(int, float, float);
+    callback dropped();
+    height: picture.height + 28px;
+    background: Theme.surface-input; border-radius: 10px;
+    picture := Rectangle {
+        width: min(root.width - 28px, 320px * root.aspect); height: self.width / root.aspect;
+        x: (parent.width - self.width) / 2; y: 14px;
+        background: black;
+        for box[i] in root.boxes: ScreenBox {
+            x: box.x * picture.width; y: box.y * picture.height;
+            width: box.width * picture.width; height: box.height * picture.height;
+            data: box; selected: i == root.selected;
+            grabbed => { root.grabbed(i); }
+            dragged(edges, dx, dy) => { root.dragged(edges, dx / picture.width, dy / picture.height); }
+            dropped => { root.dropped(); }
+        }
+    }
+}

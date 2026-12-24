@@ -1,0 +1,13 @@
+name = "Dark"
+
+[colors]
+background = "#0C0D11"
+text = "#E7EAEE"
+dim = "#8791A0"
+accent = "#22D3EE"
+accent2 = "#7BE7F5"
+line = "#262C34"
+selection = "#161C23"
+recording = "#FF5C5C"
+success = "#4CC38A"
+warning = "#F5B84B"

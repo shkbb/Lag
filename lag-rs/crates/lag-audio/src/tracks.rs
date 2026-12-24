@@ -1,6 +1,8 @@
 //! Mirrors VfrReplayEngine.cs StartAudio/PumpAudio and AudioTrackState (rings stay engine-owned).
 use crate::{AacAudioEncoder, EncodedPacket, PcmFormat, Result, StreamSpec};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Mutex;
+mod session;
+pub use session::AudioSession;
 pub const ALL_TRACK_KBPS: i32 = 192;
 pub const SOURCE_TRACK_KBPS: i32 = 160;
 pub struct TrackPacket {
@@ -32,6 +34,23 @@ impl AudioTracks {
             vec![Track { name: "Audio", encoder: Some(AacAudioEncoder::new(system_format, SOURCE_TRACK_KBPS)?) }]
         };
         Ok(Self { tracks: Mutex::new(tracks), separate })
+    }
+    fn split_game_discord(&mut self) -> Result<()> {
+        let tracks = self.tracks.get_mut().unwrap();
+        tracks[1].name = "Game audio";
+        tracks.push(Track {
+            name: "Discord",
+            encoder: Some(AacAudioEncoder::new(PcmFormat::SYSTEM, SOURCE_TRACK_KBPS)?),
+        });
+        Ok(())
+    }
+    fn encode_split(&self, mix: &[u8], game: &[u8], discord: &[u8], us: i64) -> Result<Vec<TrackPacket>> {
+        let tracks = self.tracks.lock().unwrap();
+        let mut out = Vec::new();
+        for (i, input) in [(0, mix), (1, game), (3, discord)] {
+            append(&mut out, i, tracks[i].encoder.as_ref().unwrap().encode(input, us)?);
+        }
+        Ok(out)
     }
     pub fn specs(&self) -> Vec<AudioTrackSpec> {
         self.tracks
@@ -85,113 +104,27 @@ impl AudioTracks {
 fn append(out: &mut Vec<TrackPacket>, index: usize, packets: Vec<EncodedPacket>) {
     out.extend(packets.into_iter().map(|packet| TrackPacket { track_index: index, packet }));
 }
-type Sink = Arc<dyn Fn(TrackPacket) + Send + Sync>;
-/// Optional engine wiring: raw source, shared QPC clock, lazy mic and 100ms silence timer.
-pub struct AudioSession {
-    source: crate::WasapiAudioSource,
-    tracks: Arc<OnceLock<AudioTracks>>,
-    clock: Arc<crate::clock::EngineClock>,
-    sink: Sink,
-    stop: crossbeam_channel::Sender<()>,
-    pump: Option<std::thread::JoinHandle<()>>,
-    // Serialize encode + publication, so concurrent pump/mic/system callers cannot reorder packets.
-    publish: Arc<Mutex<()>>,
-}
-impl AudioSession {
-    pub fn start(
-        options: crate::AudioSourceOptions,
-        controls: Arc<crate::AudioControls>,
-        separate: bool,
-        clock: Arc<crate::clock::EngineClock>,
-        sink: impl Fn(TrackPacket) + Send + Sync + 'static,
-    ) -> Result<Self> {
-        let tracks = Arc::new(OnceLock::<AudioTracks>::new());
-        let sink: Sink = Arc::new(sink);
-        let publish = Arc::new(Mutex::new(()));
-        let t = tracks.clone();
-        let c = clock.clone();
-        let s = sink.clone();
-        let order = publish.clone();
-        let system = Arc::new(move |b: &[u8], _: PcmFormat| {
-            let _order = order.lock().unwrap();
-            if c.is_paused() {
-                return;
-            }
-            if let Some(t) = t.get() {
-                dispatch(t.encode_system(b, c.engine_now_us()), &s);
-            }
-        });
-        let t = tracks.clone();
-        let c = clock.clone();
-        let s = sink.clone();
-        let order = publish.clone();
-        let mic = Arc::new(move |b: &[u8], f: PcmFormat| {
-            let _order = order.lock().unwrap();
-            if c.is_paused() {
-                return;
-            }
-            if let Some(t) = t.get() {
-                dispatch(t.encode_mic(b, f, c.engine_now_us()), &s);
-            }
-        });
-        let source = crate::WasapiAudioSource::start_with_controls(options, controls, system, mic)?;
-        let _ = tracks.set(AudioTracks::new(source.game_format(), separate)?);
-        let (stop, rx) = crossbeam_channel::bounded(1);
-        let t = tracks.clone();
-        let c = clock.clone();
-        let s = sink.clone();
-        let order = publish.clone();
-        let pump = std::thread::Builder::new().name("AudioSilencePump".into()).spawn(move || {
-            let timer = crossbeam_channel::tick(std::time::Duration::from_millis(100));
-            loop {
-                crossbeam_channel::select! { recv(rx) -> _ => break, recv(timer) -> _ => {
-                    let _order = order.lock().unwrap();
-                    dispatch(t.get().unwrap().pump_silence_to(c.engine_now_us()), &s);
-                } }
-            }
-        })?;
-        Ok(Self { source, tracks, clock, sink, stop, pump: Some(pump), publish })
-    }
-    pub fn tracks(&self) -> &AudioTracks {
-        self.tracks.get().unwrap()
-    }
-    pub fn controls(&self) -> Arc<crate::AudioControls> {
-        self.source.controls()
-    }
-    /// Call immediately before a save so the audio tail reaches the current engine time.
-    pub fn pump(&self) {
-        let _order = self.publish.lock().unwrap();
-        dispatch(self.tracks().pump_silence_to(self.clock.engine_now_us()), &self.sink);
-    }
-    /// Stops callbacks before flushing. Drop only stops; explicit finish publishes delayed AAC packets.
-    pub fn finish(&mut self) -> Result<()> {
-        self.stop_workers();
-        let _order = self.publish.lock().unwrap();
-        for p in self.tracks().flush()? {
-            (self.sink)(p);
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+    #[test]
+    fn split_does_not_advance_sources_twice() {
+        let mut t = AudioTracks::new(PcmFormat::SYSTEM, true).unwrap();
+        t.split_game_discord().unwrap();
+        assert_eq!(
+            t.specs().iter().map(|s| s.name).collect::<Vec<_>>(),
+            ["All audio", "Game audio", "Microphone", "Discord"]
+        );
+        let b = vec![0; 4800 * 8];
+        let mut packets = t.encode_split(&b, &b, &b, 0).unwrap();
+        packets.extend(t.encode_mic(&b, PcmFormat::SYSTEM, 0).unwrap());
+        packets.extend(t.flush().unwrap());
+        let times =
+            |i: usize| packets.iter().filter(|p| p.track_index == i).map(|p| p.packet.pts_us).collect::<Vec<_>>();
+        assert!(!times(0).is_empty());
+        for i in 1..4 {
+            assert_eq!(times(i), times(0));
         }
-        Ok(())
-    }
-    fn stop_workers(&mut self) {
-        let _ = self.stop.try_send(());
-        if let Some(t) = self.pump.take() {
-            let _ = t.join();
-        }
-        self.source.stop();
-    }
-}
-impl Drop for AudioSession {
-    fn drop(&mut self) {
-        self.stop_workers();
-    }
-}
-fn dispatch(result: Result<Vec<TrackPacket>>, sink: &Sink) {
-    match result {
-        Ok(packets) => {
-            for p in packets {
-                sink(p);
-            }
-        }
-        Err(e) => log::warn!("[VfrReplayEngine] audio pump error: {e}"),
     }
 }

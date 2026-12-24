@@ -2366,6 +2366,11 @@ fn call_builtin_function(
                 // same error resurfaces when the window is actually used.
                 let result =
                     root.try_window_adapter().map_err(|e| e.to_string()).and_then(|adapter| {
+                        // LAG PATCH: a window of the app's own (`create_with_existing_window`) has not met its
+                        // renderer yet; without this every font fails here with "platform not initialized"
+                        if adapter.renderer().window_adapter().is_none() {
+                            adapter.renderer().set_window_adapter(&adapter);
+                        }
                         adapter
                             .renderer()
                             .register_font_from_path(&std::path::PathBuf::from(s.as_str()))

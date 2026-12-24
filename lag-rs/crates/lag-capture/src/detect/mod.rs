@@ -1,6 +1,7 @@
 //! Game detection (port of `Services/VfrCapture/GameDetector.cs`, reworked 2026-11-20 after the owner's CS2
 //! replay came out as the ChatGPT window). Which window is "the game" to record:
-//! * `window`      reads the facts of every top-level window (process, class, title, true fullscreen, focus);
+//! * `windows`     reads the facts of every top-level window (process, class, title, true fullscreen, focus);
+//! * `linux`       reads them from the processes: a program may not see the windows of others there;
 //! * `library`     knows the games without a list of our own: the Windows games list + launcher folders;
 //! * `gpu_history` tells a sustained 3D load (a game) from a spike (an app animating);
 //! * `catalog`     names known games and engine windows, and excludes the shell, browsers, chat apps;
@@ -11,17 +12,22 @@ mod gpu_history;
 mod library;
 mod lock_policy;
 mod verdict;
-mod window;
+
+/// What runs on this PC: windows (Windows) or processes (Linux).
+#[cfg(target_os = "linux")]
+#[path = "linux.rs"]
+mod os;
+#[cfg(windows)]
+#[path = "windows.rs"]
+mod os;
 
 pub use lock_policy::{LockChange, LockReview};
 
 use std::collections::HashSet;
-use windows::core::BOOL;
-use windows::Win32::Foundation::{HWND, LPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{EnumWindows, GetForegroundWindow};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GameCandidate {
+    /// The window (Linux: the process).
     pub hwnd: isize,
     pub pid: u32,
     pub exe: String,
@@ -32,9 +38,26 @@ pub struct GameCandidate {
     pub certain: bool,
 }
 
+/// A window that could be a game (Linux: a process).
+struct Facts {
+    hwnd: isize,
+    pid: u32,
+    /// Full path of the program.
+    path: String,
+    exe: String,
+    title: String,
+    /// Started by a game launcher (Linux: the launchers leave their mark in the process).
+    launched: bool,
+    engine_window: bool,
+    /// Fills the recorded monitor with no title bar (borderless or exclusive fullscreen).
+    fullscreen: bool,
+    focused: bool,
+    sustained_gpu: bool,
+}
+
 #[derive(Default)]
 pub struct GameDetector {
-    gpu: gpu_history::GpuHistory,
+    scanner: os::Scanner,
     library: library::GameLibrary,
 }
 
@@ -46,14 +69,11 @@ impl GameDetector {
     /// Every window that qualifies as a game right now (windows other than the recorded monitor's need a
     /// certain source: weak signals are measured against the recorded monitor).
     pub fn candidates(&mut self, monitor_device_id: Option<&str>) -> Vec<GameCandidate> {
-        self.gpu.sample();
-        self.library.refresh_if_stale();
-        let foreground = unsafe { GetForegroundWindow().0 as isize };
-        enumerate_windows()
-            .into_iter()
-            .filter_map(|hwnd| window::WindowFacts::read(hwnd, monitor_device_id, foreground))
-            .filter_map(|w| self.judge(&w))
-            .collect()
+        if self.library.refresh_if_stale() {
+            self.scanner.forget();
+        }
+        let running = self.scanner.scan(monitor_device_id, &self.library);
+        running.into_iter().filter_map(|w| self.judge(w)).collect()
     }
 
     /// The window to record: certain games first, then the highest score.
@@ -70,48 +90,32 @@ impl GameDetector {
     /// right now, e.g. minimized).
     pub fn is_certain_process(&mut self, pid: u32) -> bool {
         self.library.refresh_if_stale();
-        window::process_path(pid).is_some_and(|path| {
-            let exe = path.rsplit(['\\', '/']).next().unwrap_or("");
-            catalog::known_name(exe).is_some() || self.library.is_windows_game(&path)
+        os::program(pid).is_some_and(|p| {
+            catalog::known_name(&p.exe).is_some() || p.launched || self.library.is_windows_game(&p.path)
         })
     }
 
-    fn judge(&self, w: &window::WindowFacts) -> Option<GameCandidate> {
+    fn judge(&self, w: Facts) -> Option<GameCandidate> {
         let verdict = verdict::judge(&verdict::Evidence {
             exe: &w.exe,
             title: &w.title,
             windows_game: self.library.is_windows_game(&w.path),
-            launcher_install: self.library.is_launcher_install(&w.path),
-            engine_window: catalog::is_engine_class(&w.class),
+            launcher_install: w.launched || self.library.is_launcher_install(&w.path),
+            engine_window: w.engine_window,
             fullscreen: w.fullscreen,
             focused: w.focused,
-            sustained_gpu: self.gpu.sustained(w.pid),
+            sustained_gpu: w.sustained_gpu,
         })?;
         Some(GameCandidate {
             hwnd: w.hwnd,
             pid: w.pid,
-            exe: w.exe.clone(),
+            exe: w.exe,
             game_name: verdict.name,
             score: verdict.score,
             fullscreen: w.fullscreen,
             certain: verdict.certain,
         })
     }
-}
-
-/// Every top-level window, in Z order.
-fn enumerate_windows() -> Vec<isize> {
-    unsafe extern "system" fn visit(hwnd: HWND, param: LPARAM) -> BOOL {
-        // EnumWindows is synchronous: the Vec outlives every callback.
-        let list = unsafe { &mut *(param.0 as *mut Vec<isize>) };
-        list.push(hwnd.0 as isize);
-        BOOL(1)
-    }
-    let mut list = Vec::new();
-    unsafe {
-        let _ = EnumWindows(Some(visit), LPARAM(&mut list as *mut _ as isize));
-    }
-    list
 }
 
 #[cfg(test)]

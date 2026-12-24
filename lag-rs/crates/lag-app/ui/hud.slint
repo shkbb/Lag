@@ -1,9 +1,12 @@
 // Port of Views/StatsHudWindow.cs: transparent, content-sized stats pill.
+import { Theme } from "theme/tokens.slint";
 export component StatsHud inherits Window {
     title: "Lag Stats";
     no-frame: true;
     always-on-top: true;
     background: transparent;
+    in property <string> theme-mode: "dark";
+    changed theme-mode => { Theme.mode = root.theme-mode; }
     in property <string> stats-text: "-- FPS";
     in property <float> stats-font-size: 15;
     preferred-width: label.preferred-width + 26px;
@@ -13,8 +16,8 @@ export component StatsHud inherits Window {
     min-height: self.preferred-height;
     max-height: self.preferred-height;
     Rectangle {
-        background: #0E1116D1;
-        border-color: #FFFFFF33;
+        background: Theme.mode == "winter" ? #0A1A2AD1 : #0E1116D1;
+        border-color: Theme.mode == "winter" ? #7CC8FF66 : #FFFFFF33;
         border-width: 1px;
         border-radius: 8px;
         label := Text {

@@ -40,9 +40,8 @@ pub fn attach(ctx: &Rc<AppCtx>) {
 }
 
 /// The saved size, kept inside the screen (a monitor may have been unplugged or rescaled since).
-fn clamped(size: (f32, f32), scale: f32) -> (f32, f32) {
-    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXMAXIMIZED, SM_CYMAXIMIZED};
-    let (sw, sh) = unsafe { (GetSystemMetrics(SM_CXMAXIMIZED), GetSystemMetrics(SM_CYMAXIMIZED)) };
+fn clamped(size: (f32, f32), scale: f32, screen: (i32, i32)) -> (f32, f32) {
+    let (sw, sh) = screen;
     let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
     let (max_w, max_h) = if sw > 0 && sh > 0 { (sw as f32 / scale, sh as f32 / scale) } else { (f32::MAX, f32::MAX) };
     (size.0.clamp(MIN.0, max_w.max(MIN.0)), size.1.clamp(MIN.1, max_h.max(MIN.1)))
@@ -51,7 +50,7 @@ fn clamped(size: (f32, f32), scale: f32) -> (f32, f32) {
 /// Before `show()`: give the window its remembered normal size.
 pub fn apply_size(ui: &AppWindow) {
     if let Some(size) = SIZE.with(|s| s.get()) {
-        let (w, h) = clamped(size, ui.window().scale_factor());
+        let (w, h) = clamped(size, ui.window().scale_factor(), super::nofocus::largest_window());
         ui.window().set_size(slint::LogicalSize::new(w, h));
     }
 }
@@ -130,12 +129,14 @@ mod tests {
 
     #[test]
     fn saved_size_stays_inside_limits() {
-        // never below the window minimum, never above the screen (this machine's, whatever it is)
-        let (w, h) = clamped((10.0, 10.0), 1.0);
+        // never below the window minimum, never above the screen
+        let screen = (2560, 1400);
+        let (w, h) = clamped((10.0, 10.0), 1.0, screen);
         assert_eq!((w, h), MIN);
-        let (w, h) = clamped((1_000_000.0, 1_000_000.0), 1.0);
-        assert!(w < 1_000_000.0 && h < 1_000_000.0 && w >= MIN.0 && h >= MIN.1);
-        let (w, h) = clamped((1500.0, 900.0), 1.0);
-        assert!(w <= 1500.0 && h <= 900.0);
+        assert_eq!(clamped((1_000_000.0, 1_000_000.0), 1.0, screen), (2560.0, 1400.0));
+        assert_eq!(clamped((1_000_000.0, 1_000_000.0), 1.25, screen), (2048.0, 1120.0));
+        assert_eq!(clamped((1500.0, 900.0), 1.0, screen), (1500.0, 900.0));
+        // the screen is not known: the size as it was saved
+        assert_eq!(clamped((9000.0, 900.0), 1.0, (0, 0)), (9000.0, 900.0));
     }
 }

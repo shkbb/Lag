@@ -6,18 +6,39 @@ use crate::ComponentHandle;
 use std::{
     cell::RefCell,
     rc::Rc,
-    sync::atomic::{AtomicU64, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::{Duration, Instant},
-};
-use windows::Win32::{
-    Foundation::POINT,
-    Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY},
 };
 
 // part of the themed UI now (exported from ui/app.slint): a theme restyles the in-game HUD too
 use crate::StatsHud;
 
 static ENGINE_FRAMES: AtomicU64 = AtomicU64::new(0);
+/// The whole desktop is being recorded / a screenshot of it is being taken: only then is the HUD hidden from
+/// screen capture. A game is recorded from its own window, where the HUD never appears, and a window that hides
+/// itself from capture above a game is also what cheats look like to an anti-cheat.
+static DESKTOP_RECORDED: AtomicBool = AtomicBool::new(false);
+static SCREENSHOT: AtomicBool = AtomicBool::new(false);
+thread_local! {static CURRENT: RefCell<std::rc::Weak<Hud>> = const { RefCell::new(std::rc::Weak::new()) };}
+fn hidden_from_capture() -> bool {
+    DESKTOP_RECORDED.load(Ordering::Acquire) || SCREENSHOT.load(Ordering::Acquire)
+}
+/// UI thread. True when the HUD is on the screen and its state changed (it takes a frame to disappear).
+fn set_hidden(flag: &AtomicBool, on: bool) -> bool {
+    let was = hidden_from_capture();
+    flag.store(on, Ordering::Release);
+    was != hidden_from_capture() && CURRENT.with(|h| h.borrow().upgrade()).is_some_and(|h| h.restamp())
+}
+pub fn set_desktop_recorded(on: bool) {
+    set_hidden(&DESKTOP_RECORDED, on);
+}
+/// The whole desktop is being recorded: Lag's own windows above it stay out of the clip.
+pub fn desktop_recorded() -> bool {
+    DESKTOP_RECORDED.load(Ordering::Acquire)
+}
+pub fn set_screenshot(on: bool) -> bool {
+    set_hidden(&SCREENSHOT, on)
+}
 thread_local! {static FRAMES: RefCell<Box<dyn Fn() -> u64>> = RefCell::new(Box::new(||ENGINE_FRAMES.load(Ordering::Acquire)));}
 /// The engine's frame count from its last status event (used until `set_frame_counter` installs the live one).
 pub fn update_frames(frames: u64) {
@@ -78,6 +99,7 @@ impl Hud {
             settings: RefCell::new(ctx.settings()),
             timer: slint::Timer::default(),
         });
+        CURRENT.with(|c| *c.borrow_mut() = Rc::downgrade(&hud));
         let weak = Rc::downgrade(&hud);
         ctx.on_settings_changed(move |s| {
             if let Some(h) = weak.upgrade() {
@@ -100,7 +122,24 @@ impl Hud {
         });
         hud
     }
+    fn restamp(&self) -> bool {
+        let Ok(slot) = self.active.try_borrow() else { return false };
+        let Some(active) = slot.as_ref().filter(|a| nofocus::handle(a.window.window()) != 0) else { return false };
+        nofocus::apply_no_focus(active.window.window(), true, hidden_from_capture());
+        // no window can be kept out of a picture there: it goes away for that moment
+        #[cfg(target_os = "linux")]
+        if SCREENSHOT.load(Ordering::Acquire) {
+            nofocus::park(active.window.window());
+        } else {
+            nofocus::show_no_activate(active.window.window());
+        }
+        true
+    }
     fn tick(&self) {
+        #[cfg(target_os = "linux")]
+        if SCREENSHOT.load(Ordering::Acquire) {
+            return;
+        }
         let settings = self.settings.borrow().clone();
         // C# MainViewModel: `OverlayEnabled && StatsShown` (owner, 2026-11-17: turning the overlay off left the
         // stats on screen)
@@ -119,17 +158,19 @@ impl Hud {
         }
         let mut slot = self.active.borrow_mut();
         if slot.is_none() {
-            match (StatsHud::new(), SystemStatsSampler::new()) {
+            match (nofocus::make::<StatsHud>(), SystemStatsSampler::new()) {
                 (Ok(window), Ok(sampler)) => {
                     *slot = Some(Active { window, sampler, last_frames: None, last_at: Instant::now(), ticks: 0 })
                 }
                 _ => {
-                    log::warn!("[StatsHud] window styling failed: HUD initialization failed");
+                    static ONCE: std::sync::Once = std::sync::Once::new();
+                    ONCE.call_once(|| log::warn!("[StatsHud] window styling failed: HUD initialization failed"));
                     return;
                 }
             }
         }
         let active = slot.as_mut().unwrap();
+        active.window.set_theme_mode(settings.theme.as_deref().unwrap_or("dark").into());
         active.window.set_stats_font_size(font_size(settings.stats_scale) as f32);
         let frames = FRAMES.with(|f| f.borrow()());
         let now = Instant::now();
@@ -143,29 +184,24 @@ impl Hud {
         active.window.set_stats_text(text(settings.stats_detail, &fps, active.sampler.current()).into());
         let window = active.window.window();
         // Arms shell-A's native creation guard BEFORE the first ShowWindow, and stamps any existing HWND.
-        nofocus::apply_no_focus(window, true, true);
+        nofocus::apply_no_focus(window, true, hidden_from_capture());
         if !window.is_visible() {
             let _ = active.window.show();
         }
-        nofocus::apply_no_focus(window, true, true);
+        nofocus::apply_no_focus(window, true, hidden_from_capture());
+        #[cfg(target_os = "linux")]
+        if let Some(size) = super::overlay_size(window) {
+            window.set_size(size);
+        }
         nofocus::show_no_activate(window);
         reposition(window, settings.stats_x, settings.stats_y);
     }
 }
 fn reposition(window: &slint::Window, xf: f64, yf: f64) {
-    unsafe {
-        let monitor = MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY);
-        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if GetMonitorInfoW(monitor, &mut info).as_bool() {
-            let b = info.rcMonitor;
-            let size = window.size();
-            let (x, y) = position(
-                (b.left, b.top, b.right - b.left, b.bottom - b.top),
-                (size.width as i32, size.height as i32),
-                (xf, yf),
-            );
-            window.set_position(slint::PhysicalPosition::new(x, y));
-        }
+    if let Some(screen) = nofocus::primary_screen() {
+        let size = window.size();
+        let (x, y) = position(screen, (size.width as i32, size.height as i32), (xf, yf));
+        window.set_position(slint::PhysicalPosition::new(x, y));
     }
 }
 impl Drop for Hud {

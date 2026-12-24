@@ -1,55 +1,9 @@
-//! Startup helpers (Program.cs): logging, timer resolution, single instance, settings.
+//! Startup helpers (Program.cs): logging, settings, the splash.
 
 use lag_core::settings::SettingsData;
-use windows::core::w;
-use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
-use windows::Win32::Media::timeBeginPeriod;
-use windows::Win32::System::Threading::CreateMutexW;
-
 pub fn init_logging() -> Option<lag_core::filelog::LogGuard> {
     let opts = lag_core::filelog::Options::for_user()?;
     lag_core::filelog::FileLog::install(opts).ok()
-}
-
-pub fn raise_timer_resolution() {
-    unsafe {
-        let _ = timeBeginPeriod(1);
-    }
-}
-
-/// Holds the named mutex for the process lifetime.
-pub struct SingleInstance(HANDLE);
-
-impl Drop for SingleInstance {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = CloseHandle(self.0);
-        }
-    }
-}
-
-/// Same mutex name as the C# app, so the C# and Rust builds also exclude each other.
-pub fn acquire_single_instance() -> Option<SingleInstance> {
-    unsafe {
-        let h = CreateMutexW(None, true, w!("LagAppSingleInstanceMutex")).ok()?;
-        if GetLastError() == ERROR_ALREADY_EXISTS {
-            let _ = CloseHandle(h);
-            return None;
-        }
-        Some(SingleInstance(h))
-    }
-}
-
-/// Like `acquire_single_instance`, but with `wait` keeps trying for up to 10 s (a restart: the old Lag is still
-/// shutting down).
-pub fn acquire_single_instance_waiting(wait: bool) -> Option<SingleInstance> {
-    for _ in 0..if wait { 50 } else { 1 } {
-        if let Some(i) = acquire_single_instance() {
-            return Some(i);
-        }
-        std::thread::sleep(std::time::Duration::from_millis(200));
-    }
-    None
 }
 
 pub fn load_settings() -> SettingsData {
@@ -58,10 +12,10 @@ pub fn load_settings() -> SettingsData {
     let existed = loaded.is_some();
     let mut settings = loaded.unwrap_or_default();
     // 2.1.2: System becomes the main theme once (new users, and users 2.0 put on GTA VI); later choices stick
-    if settings.introduce_system_theme(!existed) && existed {
+    if settings.introduce_system_theme(!existed) | settings.retire_themes() && existed {
         if let Some(p) = path.as_deref() {
             if let Err(e) = settings.save(p) {
-                log::warn!("[Settings] could not save the System theme switch: {e}");
+                log::warn!("[Settings] could not save the theme switch: {e}");
             }
         }
     }
@@ -74,25 +28,9 @@ pub fn show_splash(settings: &lag_core::settings::SettingsData) -> Option<crate:
     let splash = crate::SplashWindow::new().ok()?;
     splash.set_theme_mode(settings.theme.as_deref().unwrap_or("dark").into());
     splash.set_text(lag_core::i18n::tr("Splash_Starting").into());
-    unsafe {
-        use windows::Win32::Foundation::POINT;
-        use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
-        use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-        let mut pt = POINT::default();
-        let _ = GetCursorPos(&mut pt);
-        let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTOPRIMARY);
-        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let (mut dx, mut dy) = (96u32, 96u32);
-        let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
-        if GetMonitorInfoW(mon, &mut info).as_bool() {
-            let w = (300.0 * dx as f32 / 96.0) as i32;
-            let h = (340.0 * dx as f32 / 96.0) as i32;
-            let r = info.rcWork;
-            let x = r.left + (r.right - r.left - w) / 2;
-            let y = r.top + (r.bottom - r.top - h) / 2;
-            splash.window().set_position(slint::PhysicalPosition::new(x, y));
-        }
+    // the window's size (ui/splash.slint)
+    if let Some((x, y)) = crate::system::splash_position(300.0, 340.0) {
+        splash.window().set_position(slint::PhysicalPosition::new(x, y));
     }
     if let Err(e) = splash.show() {
         log::warn!("[Startup] splash failed: {e}");
@@ -101,11 +39,23 @@ pub fn show_splash(settings: &lag_core::settings::SettingsData) -> Option<crate:
     Some(splash)
 }
 
-/// A blocking error box for the few failures Lag cannot start without (no window of its own exists yet).
-pub fn fatal_message(text: &str) {
-    use windows::core::HSTRING;
-    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
-    unsafe {
-        MessageBoxW(None, &HSTRING::from(text), &HSTRING::from("Lag"), MB_OK | MB_ICONERROR);
-    }
+/// Statistics (lag_service::stats) of the real app only; its settings follow. Until the user has heard of the anonymous
+/// count nothing is counted: told once, when the window is there to be seen.
+pub fn statistics(ui: &crate::AppWindow, ctx: &std::rc::Rc<crate::app_ctx::AppCtx>) {
+    use crate::ComponentHandle;
+    use lag_service::stats;
+    stats::start(&ctx.settings(), stats::Face::Window);
+    ctx.on_settings_changed(stats::settings_changed);
+    let timer = std::rc::Rc::new(slint::Timer::default());
+    let (weak, own) = (ui.as_weak(), timer.clone());
+    timer.start(slint::TimerMode::Repeated, std::time::Duration::from_secs(3), move || {
+        if weak.upgrade().is_some_and(|ui| ui.window().is_visible() && !ui.window().is_minimized()) {
+            if stats::news() {
+                let text = |key| lag_core::i18n::tr(key).to_string();
+                crate::services::toast::show(text("Telemetry_Notice"), text("Telemetry_Notice_Desc"), "check-circle", "Accent");
+                stats::told();
+            }
+            own.stop();
+        }
+    });
 }

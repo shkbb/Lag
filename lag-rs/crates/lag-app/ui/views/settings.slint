@@ -7,6 +7,7 @@ import { RChipButton } from "../components/buttons.slint";
 import { LagScrollView } from "../components/scrollbar.slint";
 import { SettingsGroup, SettingsRow, PresetData } from "../components/settings/row.slint";
 import { OverlayStage, OverlayBoxData } from "../components/settings/overlay.slint";
+import { ScreensStage } from "../components/settings/screens.slint";
 import { LagTextInput } from "../components/text_input.slint";
 import { SettingsVM } from "../api/globals.slint";
 export { SettingsVM }
@@ -16,9 +17,12 @@ export component SettingsPage inherits Rectangle {
     changed selected-theme => { Theme.mode = root.selected-theme; }
     private property <int> active-tab: SettingsVM.tab;
     private property <duration> tab-start;
-    private property <float> tab-phase: clamp((animation-tick() - root.tab-start) / 240ms, 0, 1);
+    // the clock is read only while a tab slides in: reading it makes the window draw itself without end
+    private property <bool> tab-moves;
+    private property <float> tab-phase: root.tab-moves ? clamp((animation-tick() - root.tab-start) / 240ms, 0, 1) : 1;
     private property <float> tab-progress: 1 - pow(1 - root.tab-phase, 3);
-    changed active-tab => { scroll.content-y = 0px; root.tab-start = animation-tick(); }
+    changed active-tab => { scroll.content-y = 0px; root.tab-start = animation-tick(); root.tab-moves = true; tab-timer.restart(); }
+    tab-timer := Timer { interval: 260ms; running: false; triggered => { root.tab-moves = false; self.stop(); } }
     scroll := LagScrollView {
         width: parent.width; height: parent.height;
         live: MainVM.current-page == Page.settings;
@@ -73,13 +77,15 @@ export component SettingsPage inherits Rectangle {
                 }
                 for group in SettingsVM.groups: VerticalLayout {
                     spacing: 11px;
-                    if group.title != "": RGroupLabel { text: Tr.t(group.title, Tr.rev); }
+                    if group.title != "": RGroupLabel { text: Tr.t(group.title, Tr.rev).to-uppercase(); }
                     RCard {
+                        // the room a long wrapped text needs goes to the card, not to its title
+                        vertical-stretch: 1;
                         VerticalLayout {
                             spacing: 0px;
                             for row[i] in group.rows: VerticalLayout {
                                 if i > 0 && row.divider && row.visible: RDivider { }
-                                if row.visible: SettingsRow {
+                                if row.visible && row.kind != 22: SettingsRow {
                                     data: row; mic-level: SettingsVM.mic-level; output-level: SettingsVM.output-level;
                                     listening: SettingsVM.capture-id == row.id; hear-yourself: SettingsVM.hear-yourself;
                                     language-flags: SettingsVM.language-flags;
@@ -88,6 +94,27 @@ export component SettingsPage inherits Rectangle {
                                     number(id, v) => { SettingsVM.number(id, v); }
                                     text(id, v) => { SettingsVM.text(id, v); }
                                     action(id) => { SettingsVM.action(id); }
+                                }
+                                if row.id == "screens-stage" && row.visible: VerticalLayout {
+                                    padding-left: 18px; padding-right: 18px; padding-bottom: 15px; spacing: 10px;
+                                    ScreensStage {
+                                        boxes: SettingsVM.screen-boxes; aspect: SettingsVM.screens-aspect; selected: SettingsVM.screen-selected;
+                                        grabbed(i) => { SettingsVM.screen-grab(i); }
+                                        dragged(edges, dx, dy) => { SettingsVM.screen-drag(edges, dx, dy); }
+                                        dropped => { SettingsVM.screen-drop(); }
+                                    }
+                                    Text { text: Tr.t("Screens_Hint", Tr.rev) + " " + SettingsVM.screens-size; color: Theme.text-faint; font-size: 11.5px; horizontal-alignment: center; wrap: word-wrap; }
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        for screen[n] in SettingsVM.screens-all: RChipButton {
+                                            text: screen.name; active: screen.shown; horizontal-stretch: 0;
+                                            clicked => { SettingsVM.action("screens-use:" + n); }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        RChipButton { text: Tr.t("Screens_Front", Tr.rev); enabled: SettingsVM.screen-selected >= 0; horizontal-stretch: 0; clicked => { SettingsVM.action("screens-front"); } }
+                                        RChipButton { text: Tr.t("Screens_Fill", Tr.rev); enabled: SettingsVM.screen-selected >= 0; horizontal-stretch: 0; clicked => { SettingsVM.action("screens-fill"); } }
+                                        RChipButton { text: Tr.t("Screens_Reset", Tr.rev); enabled: SettingsVM.screens-custom; horizontal-stretch: 0; clicked => { SettingsVM.action("screens-reset"); } }
+                                    }
                                 }
                                 if row.id == "overlay" && SettingsVM.overlay-enabled: VerticalLayout {
                                     padding-left: 18px; padding-right: 18px; padding-bottom: 15px; spacing: 8px;

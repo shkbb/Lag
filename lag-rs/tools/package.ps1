@@ -8,13 +8,15 @@
 #    feature (no rnnoise/std.rnnn = noise suppression quietly off; no ffmpeg\ffmpeg.exe = no editor export,
 #    thumbnails or carry-over re-encode). Settings audit 2026-11-17.
 # 4. with -Installer runs ISCC (Inno Setup 6) to produce installer\Output\Lag-win-Setup.exe,
-# 5. with -Portable zips the folder into installer\Output\Lag-win-Portable.zip (the release's second asset).
+# 5. with -Portable zips the folder into installer\Output\Lag-win-Portable.zip (the release's second asset),
+# 6. with -Cli makes installer\Output\lag-cli-win-x64.zip: Lag in the terminal, a program of its own.
 param(
     [Parameter(Mandatory = $true)][string]$Version,
     [string]$Out = "",
     [switch]$NoBuild,
     [switch]$Installer,
-    [switch]$Portable
+    [switch]$Portable,
+    [switch]$Cli
 )
 $ErrorActionPreference = "Stop"
 $lagRs = Split-Path -Parent $PSScriptRoot
@@ -24,10 +26,27 @@ if (-not $Out) { $Out = Join-Path $repo "release-publish-rs" }
 
 if (-not $NoBuild) {
     Push-Location $lagRs
+    # rustc writes the paths of the sources into the program (for the texts of panics): without the user's folder
+    $flags = "CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS"
+    $before = [Environment]::GetEnvironmentVariable($flags)
+    [Environment]::SetEnvironmentVariable($flags, "$before --remap-path-prefix=$env:USERPROFILE=home".Trim())
     try {
-        & cargo build --release -p lag-app -p lag-update
+        & cargo build --release -p lag-app -p lag-update -p lag-cli
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
-    } finally { Pop-Location }
+    } finally {
+        [Environment]::SetEnvironmentVariable($flags, $before)
+        Pop-Location
+    }
+}
+
+# Nothing of the person who builds gets into a package.
+function Assert-NoUserFolder([string]$exe) {
+    $text = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes($exe))
+    foreach ($path in $env:USERPROFILE, $env:USERPROFILE.Replace("\", "/")) {
+        if ($text.IndexOf($path, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
+            throw "$exe contains the path of this user's folder: build it with this script, without -NoBuild"
+        }
+    }
 }
 
 if (Test-Path $Out) { Remove-Item -Recurse -Force $Out }
@@ -45,6 +64,7 @@ foreach ($f in "icon.ico", "save.wav", "screenshot.wav") {
     Copy-Item (Join-Path $repo "InstantReplay\Assets\$f") (Join-Path $Out "Assets")
 }
 Copy-Item (Join-Path $repo "LICENSE") $Out
+Copy-Item (Join-Path $repo "installer\TERMS.txt") $Out
 # Lag's interface is read from ui\*.slint at run time since 2.2 (themes, lag-rs/docs/spec/themes.md)
 Copy-Item -Recurse (Join-Path $repo "lag-rs\crates\lag-app\ui") (Join-Path $Out "ui")
 
@@ -54,7 +74,7 @@ $required = @(
     "postproc-58.dll", "swresample-5.dll", "swscale-8.dll",
     "ffmpeg\ffmpeg.exe", "ffmpeg\ffprobe.exe", "ffmpeg\LICENSE.txt",
     "rnnoise\std.rnnn", "rnnoise\LICENSE-rnnoise.txt",
-    "Assets\save.wav", "Assets\screenshot.wav", "Assets\icon.ico", "LICENSE",
+    "Assets\save.wav", "Assets\screenshot.wav", "Assets\icon.ico", "LICENSE", "TERMS.txt",
     "ui\app.slint", "ui\globals.slint", "ui\theme\tokens.slint", "ui\hud.slint"
 )
 $missing = $required | Where-Object { -not (Test-Path (Join-Path $Out $_)) }
@@ -82,6 +102,7 @@ if ($strip) {
 } else {
     Write-Warning "strip not found: Lag.exe ships with its debug line tables (~105 MB)"
 }
+foreach ($exe in "Lag.exe", "LagUpdate.exe") { Assert-NoUserFolder (Join-Path $Out $exe) }
 Write-Host "release folder OK: $Out ($($required.Count) required files present)"
 
 if ($Installer) {
@@ -103,4 +124,34 @@ if ($Portable) {
     if (Test-Path $zip) { Remove-Item -Force $zip }
     Compress-Archive -Path (Join-Path $Out "*") -DestinationPath $zip -CompressionLevel Optimal
     Write-Host "portable zip: $zip"
+}
+
+if ($Cli) {
+    # the same FFmpeg, no window: no libmpv, no ui\
+    $cliDir = "$Out-cli"
+    if (Test-Path $cliDir) { Remove-Item -Recurse -Force $cliDir }
+    New-Item -ItemType Directory -Force (Join-Path $cliDir "lag-cli") | Out-Null
+    $folder = Join-Path $cliDir "lag-cli"
+    Copy-Item (Join-Path $release "lag-cli.exe") $folder
+    Get-ChildItem $Out -Filter *.dll | Where-Object Name -ne "libmpv-2.dll" | Copy-Item -Destination $folder
+    foreach ($item in "rnnoise", "LICENSE", "TERMS.txt") {
+        Copy-Item -Recurse (Join-Path $Out $item) (Join-Path $folder $item)
+    }
+    # ffmpeg.exe needs the very same DLLs: next to them, not in a folder with a second copy
+    Copy-Item (Join-Path $Out "ffmpeg\*.exe") $folder
+    Copy-Item (Join-Path $Out "ffmpeg\LICENSE.txt") (Join-Path $folder "LICENSE-FFmpeg.txt")
+    if ($strip) {
+        & $strip --strip-debug (Join-Path $folder "lag-cli.exe")
+        if ($LASTEXITCODE -ne 0) { throw "strip of lag-cli.exe failed ($LASTEXITCODE)" }
+    }
+    Assert-NoUserFolder (Join-Path $folder "lag-cli.exe")
+    # it starts from its folder and says who it is: every DLL it needs is there
+    $says = & (Join-Path $folder "lag-cli.exe") version
+    if ($LASTEXITCODE -ne 0 -or $says -ne "lag-cli $Version") { throw "lag-cli.exe says '$says', not 'lag-cli $Version'" }
+    $outDir = Join-Path $repo "installer\Output"
+    New-Item -ItemType Directory -Force $outDir | Out-Null
+    $zip = Join-Path $outDir "lag-cli-win-x64.zip"
+    if (Test-Path $zip) { Remove-Item -Force $zip }
+    Compress-Archive -Path $folder -DestinationPath $zip -CompressionLevel Optimal
+    Write-Host "terminal edition: $zip"
 }

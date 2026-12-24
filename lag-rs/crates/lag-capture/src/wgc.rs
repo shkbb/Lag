@@ -45,6 +45,8 @@ pub type FrameCallback = Box<dyn FnMut(&ID3D11Texture2D, i64) + Send>;
 
 pub struct WgcCapture {
     target: CaptureTarget,
+    /// The screen is in HDR mode: its light comes whole, not cut off at white.
+    hdr: bool,
     pool: Option<Direct3D11CaptureFramePool>,
     session: Option<GraphicsCaptureSession>,
     item: Option<GraphicsCaptureItem>,
@@ -93,9 +95,10 @@ impl WgcCapture {
         GraphicsCaptureSession::IsSupported().unwrap_or(false)
     }
 
-    pub fn new(target: CaptureTarget) -> Self {
+    pub fn new(target: CaptureTarget, hdr: bool) -> Self {
         Self {
             target,
+            hdr,
             pool: None,
             session: None,
             item: None,
@@ -136,9 +139,14 @@ impl WgcCapture {
                 Ok(())
             }))?);
 
+        let format = if self.hdr {
+            DirectXPixelFormat::R16G16B16A16Float
+        } else {
+            DirectXPixelFormat::B8G8R8A8UIntNormalized
+        };
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
             &device,
-            DirectXPixelFormat::B8G8R8A8UIntNormalized,
+            format,
             POOL_BUFFERS,
             size0,
         )?;
@@ -168,7 +176,7 @@ impl WgcCapture {
                         drop(last);
                         pool.Recreate(
                             handler_device.get(),
-                            DirectXPixelFormat::B8G8R8A8UIntNormalized,
+                            format,
                             POOL_BUFFERS,
                             cs,
                         )?;
@@ -213,7 +221,7 @@ impl WgcCapture {
             CaptureTarget::Window(h) => ("hwnd", h),
             CaptureTarget::Monitor(h) => ("monitor", h),
         };
-        log::info!("[WgcCaptureSource] Capturing {kind} 0x{h:X} at {}x{}.", size0.Width, size0.Height);
+        log::info!("[WgcCaptureSource] Capturing {kind} 0x{h:X} at {}x{}{}.", size0.Width, size0.Height, if self.hdr { ", HDR" } else { "" });
         self.pool = Some(pool);
         self.session = Some(session);
         self.item = Some(item);
@@ -278,7 +286,7 @@ mod tests {
         let d3d = D3D11Context::new(-1).unwrap();
         let frames = Arc::new(AtomicUsize::new(0));
         let f2 = frames.clone();
-        let mut cap = WgcCapture::new(CaptureTarget::Monitor(secondary));
+        let mut cap = WgcCapture::new(CaptureTarget::Monitor(secondary), false);
         cap.start(
             &d3d,
             false,

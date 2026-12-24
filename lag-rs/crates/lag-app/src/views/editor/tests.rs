@@ -200,7 +200,8 @@ fn ffmpeg_video_filter_order_and_audio_mix_args() {
         "hflip",
         "transpose=1",
         "scale=-2:720",
-        "drawtext=fontfile='C\\:/Windows/Fonts/arialbd.ttf'",
+        "drawtext=fontfile='",
+        "fonts/Inter-Bold.ttf':textfile='",
     ];
     let mut last_pos = 0;
     for pat in expected_substrings {
@@ -415,7 +416,7 @@ fn editable_clips_filters_images_preserving_order() {
 
 #[test]
 fn predicted_audio_layout_matches_the_probe_so_the_timeline_keeps_its_height() {
-    let names = TrackNames { single: "Audio".into(), system: "System".into(), mic: "Mic".into() };
+    let names = TrackNames { game: "Game".into(), single: "Audio".into(), system: "System".into(), mic: "Mic".into() };
     let mut m = EditModel::new("Native");
     m.reset_for_clip(r"C:\clips\game.mp4", 30.0, "Audio");
     m.set_audio_layout(3, &names); // mix + system + mic: the mix gets no lane
@@ -430,6 +431,18 @@ fn predicted_audio_layout_matches_the_probe_so_the_timeline_keeps_its_height() {
     };
     m.apply_probe(&probe, &names);
     assert_eq!(m.audio_tracks.len(), lanes.len());
+    for titles in [vec!["All audio", "Game audio", "Microphone", "Discord"], vec!["All audio", "Game audio", "Discord"]]
+    {
+        let probe = crate::services::ffmpeg::ProbeResult {
+            audio_streams: titles.len(),
+            audio_titles: titles.iter().map(|s| s.to_string()).collect(),
+            ..probe.clone()
+        };
+        m.apply_probe(&probe, &names);
+        assert_eq!(m.audio_tracks.len(), titles.len() - 1);
+        assert_eq!(m.audio_tracks[0].name, "Game");
+        assert_eq!(m.audio_tracks.last().unwrap().name, "Discord");
+    }
     m.set_audio_layout(1, &names);
     assert_eq!(m.audio_tracks.len(), 1);
     m.set_audio_layout(0, &names);

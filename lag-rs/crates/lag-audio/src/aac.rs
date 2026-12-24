@@ -244,6 +244,7 @@ impl AacAudioEncoder {
             }
         };
         StreamSpec {
+            hdr: None,
             codec_id: ff::AV_CODEC_ID_AAC,
             is_video: false,
             width: 0,
@@ -263,11 +264,19 @@ impl State {
     }
     unsafe fn pad_to(&mut self, target: i64) -> Result<()> {
         let gap = target * 48000 / 1_000_000 - self.written;
-        if gap <= 0 || gap > 48000 * 5 {
+        if gap <= 0 {
             return Ok(());
         }
         let mut zero = [[0f32; 4096]; 2];
+        // A long suspend must not permanently strand the encoder behind video.
+        // Advance both clocks together, preserving the partial frame in the FIFO.
+        // Bound the silence allocation/work even after hours of sleep.
         let mut left = gap;
+        if gap > 48000 * 5 {
+            left = 4800;
+            self.read += gap - left;
+            log::warn!("[AacAudioEncoder] resync after {} ms gap", gap / 48);
+        }
         while left > 0 {
             let n = left.min(4096) as usize;
             zero[0][..n].fill(0.);

@@ -5,8 +5,8 @@
 ## Directory Layout
 
 - `ui/theme/tokens.slint` — `export global Theme` with Dark & Light ("cream") palettes switching reactively on `Theme.mode` (`"dark"` | `"light"` | `"system"`), typography, corner radii, sizing, shadows, gradients, and transition durations.
-- `ui/theme/icons.slint` — `export global Icons` (49 Material Design Icons SVGs from `Material.Icons.Avalonia 2.1.10`), `MaterialIcon`, and `LagLogoMark` (22×22 stroked rewind-clock logo).
-- `ui/icons/*.svg` — 49 Material Design Icon SVG files (`viewBox="0 0 24 24"`, exact path data from `Material.Icons.dll` 2.1.10).
+- `ui/theme/icons.slint` — `export global Icons` (50 Material Design Icons SVGs from `Material.Icons.Avalonia 2.1.10`), `MaterialIcon`, and `LagLogoMark` (22×22 stroked rewind-clock logo).
+- `ui/icons/*.svg` — 50 Material Design Icon SVG files (`viewBox="0 0 24 24"`, exact path data from `Material.Icons.dll` 2.1.10).
 - `ui/fonts/Inter-*.ttf` — 7 Inter font weights (`Thin`, `ExtraLight`, `Light`, `Regular`, `Medium`, `SemiBold`, `Bold`) extracted from `Avalonia.Fonts.Inter` 11.2.3.
 - `ui/components/*.slint` — Reusable Slint components for every Avalonia style/control (`index.slint` re-exports all).
 - `ui/gallery.slint` — Component & token showcase (`GalleryWindow`), compiled alongside `ui/spike.slint` via `build.rs`.
@@ -40,7 +40,7 @@
 | `FontUi`, `FontDisplay`, `FontMono` | `Theme.font-ui`, `Theme.font-display`, `Theme.font-mono` | Inter bundled in `ui/fonts/` |
 | `RadCard` .. `RadKbd` + `OverlayCornerRadius` | `Theme.rad-card` .. `Theme.rad-kbd`, `Theme.rad-overlay`, etc. | Exact pixel radii |
 | `LogoArcGeometry`, `LogoCornerGeometry`, `LogoHandsGeometry` | `LagLogoMark` (`ui/theme/icons.slint`) | 22×22 stroked `Path` elements |
-| `MaterialIcon Kind="..."` (49 icons) | `Icons.<kebab-name>` + `MaterialIcon` (`ui/theme/icons.slint`) | Exact Material.Icons 2.1.10 SVGs |
+| `MaterialIcon Kind="..."` (50 icons) | `Icons.<kebab-name>` + `MaterialIcon` (`ui/theme/icons.slint`) | Exact Material.Icons 2.1.10 SVGs |
 
 ### Control Styles → Slint Components (`ui/components/`)
 

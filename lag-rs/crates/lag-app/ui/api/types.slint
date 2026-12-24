@@ -11,6 +11,9 @@ export struct SegmentedOption {
     tier: int, // 0 = default, 1 = caution, >= 2 = extreme
 }
 
+// a screen in a video of several (Settings > Video): its place in parts of the picture (0..1)
+export struct ScreenBoxData { name: string, size: string, x: float, y: float, width: float, height: float, shown: bool }
+
 export struct OverlayBoxData { xf: float, yf: float, scale: float, shown: bool }
 
 export struct EditorClipItem {

@@ -1,0 +1,25 @@
+[package]
+name = "lag-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Lag in the terminal: lag-service without a window. No Slint, no libmpv.
+[dependencies]
+lag-core = { workspace = true }
+lag-service = { path = "../lag-service" }
+lag-capture = { workspace = true }
+lag-audio = { workspace = true }
+lag-ffi = { workspace = true }
+lag-cloud = { path = "../lag-cloud" }
+log = { workspace = true }
+serde_json = { workspace = true }
+chrono = "0.4.45"
+toml = "1"
+unicode-width = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

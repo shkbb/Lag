@@ -29,9 +29,9 @@ pub(super) fn apply_preset_choices(st: &mut State, p: RecommendedSettings) {
         return;
     };
     let s = &mut st.settings;
-    let monitor = h.monitors.get(monitor_index(&h.monitors, s));
-    let heights = resolutions(monitor.map_or(1080, |m| m.height as i32));
-    let rates = fps_options(monitor.map_or(0, |m| m.refresh_rate as i32));
+    let (hz, height) = super::screens::recorded(&h.monitors, s).unwrap_or((0, 1080));
+    let heights = resolutions(height);
+    let rates = fps_options(hz);
     s.output_resolution_height = if heights.contains(&p.target_height) { p.target_height } else { 0 };
     s.frame_rate = if rates.contains(&p.fps) { p.fps } else { rates.iter().copied().find(|f| *f > 0).unwrap_or(30) };
     s.codec_name = Some(if h.codecs.iter().any(|(id, _)| *id == p.codec_id) { p.codec_id } else { String::new() });
@@ -70,10 +70,23 @@ pub(super) fn restart_required(id: &str) -> bool {
             | "screenshot-key"
             | "pause-key"
             | "record-key"
+            | "strip-key"
+            | "strip"
+            | "strip-dim"
             | "ptt"
             | "stats-shown"
             | "stats-detail"
     )
+}
+/// Only the microphone or the output is another one: a running recording moves over to it at once (main_vm.rs).
+pub(super) fn only_devices(before: &SettingsData, now: &SettingsData) -> bool {
+    let same = SettingsData {
+        mic_enabled: now.mic_enabled,
+        microphone_id: now.microphone_id.clone(),
+        system_audio_device_id: now.system_audio_device_id.clone(),
+        ..before.clone()
+    };
+    same == *now
 }
 pub(super) fn save(
     ui: &AppWindow,
@@ -87,7 +100,11 @@ pub(super) fn save(
         let before = st.settings.clone();
         edit(&mut st);
         let changed = st.settings != before;
-        if changed && restart_required(id) && ui.global::<MainVM>().get_is_recording() {
+        if changed
+            && restart_required(id)
+            && !only_devices(&before, &st.settings)
+            && ui.global::<MainVM>().get_is_recording()
+        {
             st.pending = true;
         }
         (st.settings.clone(), changed)
@@ -105,11 +122,20 @@ pub(super) fn save(
     }
 }
 pub(super) fn choose(st: &mut State, id: &str, index: usize) {
-    let Some(h) = &st.hardware else {
-        return;
+    // Everything else can be chosen at once: the hardware is known only seconds after the start, and until then
+    // even a click on another theme or language was silently lost.
+    const FROM_HARDWARE: [&str; 8] = ["monitor", "fps", "resolution", "codec", "gpu", "microphone", "output", "webcam"];
+    if id.starts_with("screen-") {
+        return st.choose_screens(id, index);
+    }
+    let unknown = Hardware::default();
+    let h = match &st.hardware {
+        Some(h) => h,
+        None if FROM_HARDWARE.contains(&id) => return,
+        None => &unknown,
     };
     let s = &mut st.settings;
-    let mon = h.monitors.get(monitor_index(&h.monitors, s));
+    let (hz, height) = super::screens::recorded(&h.monitors, s).unwrap_or((0, 1080));
     match id {
         "buffer" => {
             if let Some(v) = presets::BUFFER_RUNGS.get(index) {
@@ -138,17 +164,17 @@ pub(super) fn choose(st: &mut State, id: &str, index: usize) {
             }
         }
         "fps" => {
-            if let Some(v) = fps_options(mon.map_or(0, |m| m.refresh_rate as i32)).get(index) {
+            if let Some(v) = fps_options(hz).get(index) {
                 st.custom_fps = *v == 0;
                 if *v > 0 {
                     s.frame_rate = *v;
                 } else {
-                    s.frame_rate = s.frame_rate.clamp(1, refresh_cap(mon.map_or(0, |m| m.refresh_rate as i32)));
+                    s.frame_rate = s.frame_rate.clamp(1, refresh_cap(hz));
                 }
             }
         }
         "resolution" => {
-            if let Some(v) = resolutions(mon.map_or(1080, |m| m.height as i32)).get(index) {
+            if let Some(v) = resolutions(height).get(index) {
                 s.output_resolution_height = *v;
             }
         }
@@ -168,6 +194,7 @@ pub(super) fn choose(st: &mut State, id: &str, index: usize) {
             };
         }
         "gpu" => s.gpu_index = if index == 0 { -1 } else { h.gpus.get(index - 1).map_or(-1, |g| g.index) },
+        "hdr" => s.hdr_mode = Some(if index == 1 { "off" } else { "auto" }.into()),
         "format" => s.file_format = Some(["mp4", "mov", "mkv"].get(index).unwrap_or(&"mp4").to_string()),
         "game-focus" => s.game_focus_mode = Some(if index == 1 { "desktop" } else { "game" }.into()),
         "audio-mode" => s.audio_capture_mode = Some(if index == 1 { "apps" } else { "all" }.into()),
@@ -189,7 +216,7 @@ pub(super) fn choose(st: &mut State, id: &str, index: usize) {
         "stats-detail" => s.stats_detail = (index as i32).clamp(0, 2),
         "webcam-mode" => s.webcam_mode = (index as i32).clamp(0, lag_core::presets::WEBCAM_MODES.len() as i32 - 1),
         "channels" => s.mic_mono = index == 0,
-        "theme" => s.theme = Some(["light", "dark", "system", "neon"].get(index).unwrap_or(&"dark").to_string()),
+        "theme" => s.theme = Some(lag_core::settings::color_themes().get(index).unwrap_or(&"dark").to_string()),
         "ui-theme" => s.ui_theme = crate::themes::list().get(index).map(|t| t.id.clone()),
         "language" => s.language = Some(i18n::LANGUAGES.get(index).unwrap_or(&i18n::LANGUAGES[0]).code.into()),
         "storage" => s.max_library_size_gb = presets::STORAGE_RUNGS.get(index).copied().unwrap_or(50),
@@ -198,6 +225,7 @@ pub(super) fn choose(st: &mut State, id: &str, index: usize) {
 }
 pub(super) fn set_toggle(s: &mut SettingsData, id: &str, value: bool) {
     match id {
+        "multi-screen" => s.multi_screen = value,
         "audio-target" => s.audio_mode_by_target = value,
         "system-volume" => s.system_audio_enabled = value,
         "mic-volume" => s.mic_enabled = value,
@@ -210,6 +238,10 @@ pub(super) fn set_toggle(s: &mut SettingsData, id: &str, value: bool) {
         "webcam-shown" => s.webcam_shown = value,
         "keys-shown" => s.keys_shown = value,
         "stats-shown" => s.stats_shown = value,
+        "strip" => s.strip_enabled = value,
+        "strip-dim" => s.strip_dim = value,
+        "usage-statistics" => s.usage_statistics = value,
+        "telemetry" => s.telemetry = value,
         "startup" => s.start_with_windows = value,
         "minimized" => s.start_minimized = value,
         "autostart" => s.auto_start_recording = value,
@@ -253,8 +285,8 @@ pub(super) fn set_number(st: &mut State, id: &str, value: f32) {
             let cap = st
                 .hardware
                 .as_ref()
-                .and_then(|h| h.monitors.get(monitor_index(&h.monitors, s)))
-                .map_or(360, |m| refresh_cap(m.refresh_rate as i32));
+                .and_then(|h| super::screens::recorded(&h.monitors, s))
+                .map_or(360, |r| refresh_cap(r.0));
             s.frame_rate = v.clamp(1, cap);
         }
         _ => {

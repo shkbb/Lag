@@ -320,7 +320,12 @@ impl EditorRuntime {
 
     pub(super) fn apply_preview_audio(&self) {
         let (mute, stream_index, volume) = select_preview_audio(&self.model.audio_tracks);
-        let _ = self.commands.send(MpvCommand::Audio(mute, stream_index, volume));
+        // With three stems, muting one must not select the original full mix.
+        let active: Vec<_> =
+            self.model.audio_tracks.iter().filter(|t| !t.is_muted && t.volume > 0).map(|t| t.stream_index).collect();
+        let pair =
+            if active.len() == 2 && self.model.audio_tracks.len() == 3 { Some([active[0], active[1]]) } else { None };
+        let _ = self.commands.send(MpvCommand::Audio(mute, stream_index, volume, pair));
     }
 
     pub(super) fn apply_all_preview(&self) {
@@ -380,13 +385,23 @@ impl EditorRuntime {
         let native = tr("Option_Native");
         self.model.aspect_options[0].display = native.clone();
         self.model.export_resolutions[0].display = native;
-        match self.model.audio_tracks.len() {
-            1 => self.model.audio_tracks[0].name = tr("Editor_TrackAudio"),
-            2 => {
-                self.model.audio_tracks[0].name = tr("Editor_TrackSystem");
-                self.model.audio_tracks[1].name = tr("Editor_TrackMic");
+        if self.model.audio_tracks.iter().any(|t| t.name == "Discord") {
+            for t in &mut self.model.audio_tracks {
+                if t.stream_index == 1 {
+                    t.name = tr("Settings_GameSound");
+                } else if t.name != "Discord" {
+                    t.name = tr("Editor_TrackMic");
+                }
             }
-            _ => {}
+        } else {
+            match self.model.audio_tracks.len() {
+                1 => self.model.audio_tracks[0].name = tr("Editor_TrackAudio"),
+                2 => {
+                    self.model.audio_tracks[0].name = tr("Editor_TrackSystem");
+                    self.model.audio_tracks[1].name = tr("Editor_TrackMic");
+                }
+                _ => {}
+            }
         }
         if let Some(ui) = self.ui.upgrade() {
             let vm = ui.global::<EditorVM>();

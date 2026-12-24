@@ -1,9 +1,9 @@
 //! The clip list next to the player: rows, totals, header text.
 
-use crate::{AppWindow, PlayerClip, PlayerOverlayVM, PlayerOverlayWindow, PlayerVM};
 use crate::ComponentHandle;
-use std::rc::Rc;
+use crate::{AppWindow, PlayerClip, PlayerOverlayVM, PlayerVM};
 use slint::Model;
+use std::rc::Rc;
 
 pub(super) fn sidebar_totals(clips: &[crate::app_ctx::SharedClip]) -> (u64, u64) {
     let total_ticks: i64 = clips.iter().map(|c| c.duration_ticks.max(0)).sum();
@@ -24,7 +24,8 @@ pub(super) fn format_total_duration(seconds: u64) -> String {
 }
 
 pub(super) fn header_meta_for(c: &crate::app_ctx::SharedClip) -> String {
-    format!("{} · {}", c.created_date.format("%-d %b, %H:%M"), c.duration_display())
+    let day = crate::views::library::date_text(c.created_date.date(), "d MMM");
+    format!("{day}, {} · {}", c.created_date.format("%H:%M"), c.duration_display())
 }
 
 pub(super) fn build_player_clips(clips: &[crate::app_ctx::SharedClip]) -> Vec<PlayerClip> {
@@ -44,7 +45,7 @@ fn player_clip(c: &crate::app_ctx::SharedClip) -> PlayerClip {
 
 pub(super) fn sync_sidebar_from_shared(
     ui: &AppWindow,
-    overlay: Option<&PlayerOverlayWindow>,
+    controls: Option<PlayerOverlayVM>,
     clips: &[crate::app_ctx::SharedClip],
     changed: Option<&[usize]>,
 ) {
@@ -57,9 +58,10 @@ pub(super) fn sync_sidebar_from_shared(
         format!("{:.0} MB", bytes as f64 / 1_048_576.0)
     };
     let rows = vm.get_clips();
-    let overlay_rows = overlay.map(|o| o.global::<PlayerOverlayVM>().get_clips());
-    if let Some(indices) = changed.filter(|_| rows.row_count() == clips.len()
-        && overlay_rows.as_ref().is_none_or(|r| r.row_count() == clips.len())) {
+    let overlay_rows = controls.as_ref().map(|c| c.get_clips());
+    if let Some(indices) = changed.filter(|_| {
+        rows.row_count() == clips.len() && overlay_rows.as_ref().is_none_or(|r| r.row_count() == clips.len())
+    }) {
         for &i in indices {
             let item = player_clip(&clips[i]);
             rows.set_row_data(i, item.clone());
@@ -70,8 +72,8 @@ pub(super) fn sync_sidebar_from_shared(
     } else {
         let items = build_player_clips(clips);
         vm.set_clips(Rc::new(slint::VecModel::from(items.clone())).into());
-        if let Some(ov) = overlay {
-            ov.global::<PlayerOverlayVM>().set_clips(Rc::new(slint::VecModel::from(items)).into());
+        if let Some(ovm) = &controls {
+            ovm.set_clips(Rc::new(slint::VecModel::from(items)).into());
         }
     }
     vm.set_total_duration(total_duration.clone().into());
@@ -83,8 +85,7 @@ pub(super) fn sync_sidebar_from_shared(
             vm.set_meta(header_meta_for(active).into());
         }
     }
-    if let Some(ov) = overlay {
-        let ovm = ov.global::<PlayerOverlayVM>();
+    if let Some(ovm) = controls {
         ovm.set_total_duration(total_duration.into());
         ovm.set_total_size(total_size.into());
     }

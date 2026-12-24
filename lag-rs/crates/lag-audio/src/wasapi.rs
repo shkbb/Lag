@@ -1,13 +1,16 @@
 //! Mirrors ProcessLoopbackCapture.cs and NAudio WASAPI use in WasapiAudioSource.cs.
 //! Each stream creates, uses, stops and releases all COM objects on its own MTA worker.
-use crate::{AudioError, PcmFormat, Result};
+use crate::{
+    stream::{CaptureStream, Ended, ProcessLoopbackMode, Target},
+    AudioError, PcmFormat, Result,
+};
 use std::{
     ptr::null_mut,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
-    thread::{self, JoinHandle},
+    thread,
     time::Duration,
 };
 use windows::{
@@ -55,35 +58,24 @@ pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
 }
 
-#[derive(Debug, Clone, Copy)]
-pub enum ProcessLoopbackMode {
-    IncludeTree,
-    ExcludeTree,
-}
-#[derive(Clone)]
-pub(crate) enum Target {
-    Render(Option<String>),
-    Mic(Option<String>),
-    Process(u32, ProcessLoopbackMode),
-}
 pub(crate) fn endpoint(target: &Target) -> Result<IMMDevice> {
     endpoint_quiet(target, true)
 }
 
 /// The device a target means now: the chosen one if it is there (and active), else Windows' default one.
 /// "Default" is Windows' default device for both directions (eConsole), not the "communications" one: with a
-/// headset connected that is the headset's own mic (QA 2026-11-27: a whole session recorded the G522's unused mic
-/// instead of the QuadCast the owner talks into).
+/// headset connected that is the headset's own mic (QA 2026-11-27: a whole session recorded an unused headset mic
+/// instead of the microphone in use).
 fn endpoint_quiet(target: &Target, say: bool) -> Result<IMMDevice> {
     let en = enumerator()?;
-    let (id, flow) = match target {
-        Target::Render(id) => (id, eRender),
-        Target::Mic(id) => (id, eCapture),
+    let (choice, flow) = match target {
+        Target::Render(c) => (c, eRender),
+        Target::Mic(c) => (c, eCapture),
         _ => unreachable!(),
     };
     unsafe {
-        if let Some(id) = id.as_ref().filter(|s| !s.is_empty()) {
-            let chosen = en.GetDevice(PCWSTR(wide(id).as_ptr())).and_then(|d| {
+        if let Some(id) = choice.id().filter(|s| !s.is_empty()) {
+            let chosen = en.GetDevice(PCWSTR(wide(&id).as_ptr())).and_then(|d| {
                 // a device that is unplugged / disabled is still found by its id: not usable
                 if d.GetState()? == DEVICE_STATE_ACTIVE {
                     Ok(d)
@@ -176,29 +168,17 @@ pub(crate) unsafe fn pcm_format(p: *const WAVEFORMATEX) -> PcmFormat {
         is_float: float,
     }
 }
-pub(crate) struct CaptureStream {
-    pub format: PcmFormat,
-    pub name: String,
-    stop: Arc<AtomicBool>,
-    worker: Option<JoinHandle<()>>,
-}
-/// Why one opened stream ended.
-enum Ended {
-    /// Lag stops the capture
-    Stopped,
-    /// another device is meant now (Windows' default changed, the chosen one is back)
-    Moved,
-}
-
 /// One opened WASAPI stream.
-struct Opened {
+pub(crate) struct Opened {
     client: IAudioClient,
     capture: IAudioCaptureClient,
     event: Event,
-    format: PcmFormat,
-    name: String,
+    pub format: PcmFormat,
+    pub name: String,
     /// the endpoint it is on ("" = a process loopback)
     device: String,
+    /// how often another device had been chosen when it was opened
+    chosen: u32,
 }
 
 /// A WAVEFORMATEX for a PcmFormat (what a reopened stream asks Windows to convert to).
@@ -217,7 +197,9 @@ fn wave_format(f: PcmFormat) -> WAVEFORMATEX {
 
 /// Opens the stream a target means now. `keep`: the format of the first stream; a reopened one (another device,
 /// the same one back) is converted by Windows to it, so everything after the capture sees one format.
-fn open(target: &Target, keep: Option<PcmFormat>) -> Result<Opened> {
+pub(crate) fn open(target: &Target, keep: Option<PcmFormat>) -> Result<Opened> {
+    // before the device is looked up: a choice made meanwhile counts as a new one
+    let chosen = target.changes();
     let (client, name, device): (IAudioClient, String, String) = match target {
         Target::Process(pid, mode) => (activate_process(*pid, *mode)?, String::new(), String::new()),
         _ => unsafe {
@@ -274,21 +256,33 @@ fn open(target: &Target, keep: Option<PcmFormat>) -> Result<Opened> {
     unsafe {
         client.Start()?;
     }
-    Ok(Opened { client, capture, event, format, name, device })
+    Ok(Opened { client, capture, event, format, name, device, chosen })
+}
+impl Drop for Opened {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.client.Stop();
+        }
+    }
 }
 
 /// Reads one opened stream until Lag stops it, it breaks (Err), or another device is meant now.
-fn pump(
+pub(crate) fn pump(
     o: &Opened,
     target: &Target,
     flag: &AtomicBool,
+    reopen: &AtomicBool,
     buffer: &mut Vec<u8>,
     callback: &mut impl FnMut(&mut [u8], PcmFormat),
 ) -> Result<Ended> {
     let format = o.format;
     let mut checked = std::time::Instant::now();
     let mut heard = std::time::Instant::now();
+    let mut chosen = o.chosen;
     while !flag.load(Ordering::Acquire) {
+        if reopen.swap(false, Ordering::AcqRel) {
+            return Err(AudioError("Windows session active but process loopback silent".into()));
+        }
         unsafe {
             WaitForSingleObject(o.event.0, 100);
         }
@@ -327,10 +321,13 @@ fn pump(
         if matches!(target, Target::Mic(_)) && heard.elapsed() > Duration::from_secs(3) {
             return Err(AudioError("the microphone sent nothing for 3 s".into()));
         }
-        // the device meant now: Windows' default may have changed, a chosen device may be back
-        if !matches!(target, Target::Process(_, _)) && checked.elapsed() > Duration::from_secs(2) {
+        // the device meant now: the owner may have chosen another one (looked at every turn), Windows' default may
+        // have changed, a chosen device may be back
+        let another = target.changes() != chosen;
+        if !matches!(target, Target::Process(_, _)) && (another || checked.elapsed() > Duration::from_secs(2)) {
             checked = std::time::Instant::now();
-            if let Ok(d) = endpoint_quiet(target, false) {
+            chosen = target.changes();
+            if let Ok(d) = endpoint_quiet(target, another) {
                 if unsafe { device_id(&d) } != o.device {
                     return Ok(Ended::Moved);
                 }
@@ -340,100 +337,44 @@ fn pump(
     Ok(Ended::Stopped)
 }
 
-impl CaptureStream {
-    /// Starts capturing `target`. Err only when it cannot start at all; after that the stream heals itself: a
-    /// device that is lost (a wireless headset reconnecting, a USB mic resetting, Windows' default changing) is
-    /// reopened, and the recording goes on with the same format (QA 2026-11-27: a lost stream ended silently and
-    /// the track stayed silent until Lag restarted).
-    pub fn start(target: Target, mut callback: impl FnMut(&mut [u8], PcmFormat) + Send + 'static) -> Result<Self> {
-        let stop = Arc::new(AtomicBool::new(false));
-        let flag = stop.clone();
-        let (tx, rx) = crossbeam_channel::bounded(1);
-        let kind = match target {
-            Target::Process(pid, _) => format!("app capture (pid {pid})"),
-            Target::Mic(_) => "microphone".to_owned(),
-            _ => "system audio".to_owned(),
-        };
-        let worker = thread::Builder::new()
-            .name(match target {
-                Target::Process(pid, _) => format!("ProcLoopback{pid}"),
-                Target::Mic(_) => "WasapiMic".into(),
-                _ => "WasapiLoopback".into(),
-            })
-            .spawn(move || {
-                let _com = match Apartment::mta() {
-                    Ok(c) => c,
-                    Err(e) => {
-                        let _ = tx.try_send(Err(e));
-                        return;
-                    }
-                };
-                let mut first = Some(tx);
-                let mut keep: Option<PcmFormat> = None;
-                let mut buffer = Vec::new();
-                let mut said_at: Option<std::time::Instant> = None;
-                while !flag.load(Ordering::Acquire) {
-                    match open(&target, keep) {
-                        Ok(o) => {
-                            if let Some(tx) = first.take() {
-                                let _ = tx.send(Ok((o.format, o.name.clone())));
-                            } else {
-                                log::info!("[WasapiAudioSource] {kind} back{}.", if o.name.is_empty() { String::new() } else { format!(" on '{}'", o.name) });
-                            }
-                            keep = Some(o.format);
-                            said_at = None;
-                            let ended = pump(&o, &target, &flag, &mut buffer, &mut callback);
-                            unsafe {
-                                let _ = o.client.Stop();
-                            }
-                            match ended {
-                                Ok(Ended::Stopped) => break,
-                                Ok(Ended::Moved) => log::info!("[WasapiAudioSource] {kind}: another device is meant now — switching."),
-                                Err(e) => log::warn!("[WasapiAudioSource] {kind} lost ({e}) — reopening."),
-                            }
-                        }
-                        Err(e) => {
-                            if let Some(tx) = first.take() {
-                                let _ = tx.send(Err(e));
-                                return;
-                            }
-                            // not back yet: say so now and then, try again every second
-                            if said_at.is_none_or(|t| t.elapsed() > Duration::from_secs(30)) {
-                                log::warn!("[WasapiAudioSource] {kind} still unavailable ({e}) — trying again.");
-                                said_at = Some(std::time::Instant::now());
-                            }
-                            for _ in 0..10 {
-                                if flag.load(Ordering::Acquire) {
-                                    break;
-                                }
-                                thread::sleep(Duration::from_millis(100));
-                            }
-                        }
-                    }
+/// Plays what `fill` writes (48 kHz stereo) on an output until `stop` says so: hearing the own microphone in the
+/// settings. `ready` is called once it plays.
+pub(crate) fn play(
+    output: Option<String>,
+    ready: impl FnOnce(),
+    mut stop: impl FnMut(Duration) -> bool,
+    mut fill: impl FnMut(&mut [[f32; 2]]),
+) -> Result<()> {
+    let _com = Apartment::mta()?;
+    let target = Target::Render(crate::options::DeviceChoice::new(output));
+    unsafe {
+        let client: IAudioClient = endpoint(&target)?.Activate(CLSCTX_ALL, None)?;
+        client.Initialize(
+            AUDCLNT_SHAREMODE_SHARED,
+            AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
+            1_000_000,
+            0,
+            &wave_format(PcmFormat::SYSTEM),
+            None,
+        )?;
+        let render: IAudioRenderClient = client.GetService()?;
+        let capacity = client.GetBufferSize()?;
+        client.Start()?;
+        ready();
+        let mut run = || -> Result<()> {
+            while !stop(Duration::from_millis(10)) {
+                let frames = capacity - client.GetCurrentPadding()?;
+                if frames > 0 {
+                    let p = render.GetBuffer(frames)?;
+                    fill(std::slice::from_raw_parts_mut(p.cast::<[f32; 2]>(), frames as usize));
+                    render.ReleaseBuffer(frames, 0)?;
                 }
-            })?;
-        match rx.recv_timeout(Duration::from_secs(6)) {
-            Ok(Ok((format, name))) => Ok(Self { format, name, stop, worker: Some(worker) }),
-            result => {
-                stop.store(true, Ordering::Release);
-                let _ = worker.join();
-                Err(match result {
-                    Ok(Err(e)) => e,
-                    _ => AudioError("WASAPI capture setup timed out".into()),
-                })
             }
-        }
-    }
-    pub fn stop(&mut self) {
-        self.stop.store(true, Ordering::Release);
-        if let Some(t) = self.worker.take() {
-            let _ = t.join();
-        }
-    }
-}
-impl Drop for CaptureStream {
-    fn drop(&mut self) {
-        self.stop();
+            Ok(())
+        };
+        let result = run();
+        let _ = client.Stop();
+        result
     }
 }
 pub struct ProcessLoopbackCapture {
@@ -494,7 +435,7 @@ mod heal_tests {
     fn a_reopened_stream_keeps_the_first_format() {
         let _com = Apartment::mta().unwrap();
         let odd = PcmFormat { sample_rate: 44100, channels: 1, bits_per_sample: 32, is_float: true };
-        for target in [Target::Render(None), Target::Mic(None)] {
+        for target in [Target::Render(Default::default()), Target::Mic(Default::default())] {
             let o = open(&target, Some(odd)).expect("open with a kept format");
             eprintln!("{} -> {:?} on '{}'", if matches!(target, Target::Mic(_)) { "mic" } else { "system" }, o.format, o.name);
             assert_eq!(o.format, odd);
@@ -512,7 +453,6 @@ mod heal_tests {
                 }
             }
             eprintln!("  {got} frames in 0.6 s");
-            unsafe { let _ = o.client.Stop(); }
         }
     }
 }

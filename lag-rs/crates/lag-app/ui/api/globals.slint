@@ -1,6 +1,6 @@
 // Lag theme API (docs/spec/themes.md): the globals Lag's Rust code drives - state in, actions out. A theme
 // imports them from "@lag/api.slint"; Lag's own UI imports them from here too, so both share one set.
-import { ComboBoxItemData, SegmentedOption, OverlayBoxData, EditorClipItem, EditorSegmentData, EditorAudioTrackData, EditorFilterData, EditorCutBand, EditorTextOverlayData, EditorColorSwatch, LibraryCardData, SettingsRowData, SettingsGroup, PresetData, GameChipData, LibraryRowData, PlayerClip, Page } from "types.slint";
+import { ComboBoxItemData, SegmentedOption, OverlayBoxData, ScreenBoxData, EditorClipItem, EditorSegmentData, EditorAudioTrackData, EditorFilterData, EditorCutBand, EditorTextOverlayData, EditorColorSwatch, LibraryCardData, SettingsRowData, SettingsGroup, PresetData, GameChipData, LibraryRowData, PlayerClip, Page } from "types.slint";
 
 // Localisation. Markup: Tr.t("Btn_SaveReplay", Tr.rev). Rust implements `t` with lag_core::i18n and bumps
 // `rev` on a language change so every bound string re-evaluates. Keys = the C# resource keys.
@@ -71,6 +71,17 @@ export global SettingsVM {
     in property <string> warning-summary;
     in property <[OverlayBoxData]> overlay-boxes;
     in property <bool> overlay-enabled: false;
+    // several screens in one video: the boxes of the layout (lowest first), all the screens there are, the
+    // picture's width by height, the line about the video's size
+    in property <[ScreenBoxData]> screen-boxes;
+    in property <[ScreenBoxData]> screens-all;
+    in property <float> screens-aspect: 1.7778;
+    in property <string> screens-size;
+    in property <bool> screens-custom: false;
+    in property <int> screen-selected: -1;
+    callback screen-grab(int);
+    callback screen-drag(int /* edges: 1 left, 2 right, 4 top, 8 bottom */, float, float);
+    callback screen-drop();
     in property <float> mic-level: 0;
     in property <float> output-level: 0;
     in property <float> gate-threshold: 0.08;
@@ -162,6 +173,7 @@ export global PlayerVM {
     in property <float> speed: 1;
     in property <int> audio-track: 0;
     in property <int> audio-track-count: 0;
+    in property <int> discord-track: -1;
     in property <[PlayerClip]> clips;
     in property <string> total-duration: "";
     in property <string> total-size: "0 MB";
@@ -187,6 +199,11 @@ export global PlayerVM {
     callback video-pointer(float, float);
     in-out property <bool> cursor-hidden: false;   // fullscreen, overlay hidden: cursor hidden after idle
     callback synthetic-move() -> bool;              // see PlayerOverlayVM.synthetic-move
+    // Linux: the video and its controls are part of the page (Windows shows them in native windows above it)
+    in property <bool> in-scene: false;
+    in property <image> frame;
+    in property <bool> frame-visible: false;
+    in property <float> cover: 0;                   // black over the window while fullscreen switches, 0..1
 }
 
 export global EditorVM {
@@ -357,6 +374,7 @@ export global PlayerOverlayVM {
     in property <bool> smooth-slowmo: true;
     in property <int> audio-track: 0;
     in property <int> audio-track-count: 0;
+    in property <int> discord-track: -1;
     in property <string> error;
     in-out property <bool> mute-flash: false;
     in-out property <bool> controls: false;

@@ -1,3 +1,5 @@
+// D3D11 and the hardware encoders: Windows only (docs/LINUX.md)
+#![cfg(windows)]
 //! Headless end-to-end check of the video path without screen capture:
 //! synthetic BGRA frames -> converter -> hardware encoder -> PacketRing -> snapshot -> MP4 -> ffprobe.
 
@@ -18,7 +20,7 @@ fn ffprobe() -> std::path::PathBuf {
 fn encode_ring_mux_probe() {
     let d3d = D3D11Context::new(-1).unwrap();
     let choice = select(None).expect("encoder");
-    let mut enc = VideoEncoder::new(&d3d, choice, 1280, 720, 20_000, 4, 120).unwrap();
+    let mut enc = VideoEncoder::new(&d3d, choice, 1280, 720, 20_000, 4, 120, Default::default()).unwrap();
     let ring = PacketRing::new(5.0);
     let mut grid = CadenceGrid::new(120);
 

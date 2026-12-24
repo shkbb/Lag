@@ -12,7 +12,7 @@
 
 use lag_ffi::av_err_string;
 use lag_ffi::ffmpeg as ff;
-use lag_ffi::media::{EncodedPacket, StreamSpec};
+use lag_ffi::media::{EncodedPacket, Hdr10, StreamSpec};
 use std::ffi::CString;
 use std::ptr;
 
@@ -103,7 +103,7 @@ unsafe fn write_inner(
         return Err(format!("write_header: {}", av_err_string(r)));
     }
 
-    // Merge all streams in non-decreasing pts order (stable: ties keep stream order). Each packet carries
+    // Merge all streams in non-decreasing pts order (ties in stream order). Each packet carries
     // an explicit duration (gap to the next packet of its stream; the last repeats the previous gap).
     // C# left duration 0: the mp4 edit list then ended AT the last frame's pts and players discarded that
     // frame (flag D). Real clips hid it because the audio track extends the edit list; a video-only clip
@@ -115,13 +115,22 @@ unsafe fn write_inner(
         d.push(d.last().copied().unwrap_or(0));
         d
     };
-    let vd = with_durations(video);
-    all.extend(video.iter().zip(vd).map(|(p, d)| (p, video_idx, d)));
+    // a still screen gives one picture and then nothing: it stands as long as there is sound, and never for no time
+    // at all (a clip of one picture did not play)
+    let mut shown_until = i64::MIN;
     for (idx, packets) in &audio_streams {
         let ad = with_durations(packets);
+        if let (Some(last), Some(length)) = (packets.last(), ad.last()) {
+            shown_until = shown_until.max(last.pts_us + length);
+        }
         all.extend(packets.iter().zip(ad).map(|(p, d)| (p, *idx, d)));
     }
-    all.sort_by_key(|(p, _, _)| p.pts_us);
+    let mut vd = with_durations(video);
+    if let (Some(length), Some(last)) = (vd.last_mut(), video.last()) {
+        *length = (*length).max(shown_until.saturating_sub(last.pts_us)).max(1_000);
+    }
+    all.extend(video.iter().zip(vd).map(|(p, d)| (p, video_idx, d)));
+    all.sort_by_key(|(p, idx, _)| (p.pts_us, *idx));
 
     let mut pkt = ff::av_packet_alloc();
     if pkt.is_null() {
@@ -175,6 +184,54 @@ unsafe fn set_title(fmt: *mut ff::AVFormatContext, idx: i32, title: &str) {
     }
 }
 
+/// Players and sites take a clip for HDR by what its file says, not by its pictures.
+unsafe fn mark_hdr(par: &mut ff::AVCodecParameters, hdr: &Hdr10) -> Result<(), String> {
+    /// FFmpeg's AVMasteringDisplayMetadata.
+    #[repr(C)]
+    struct Mastering {
+        primaries: [[ff::AVRational; 2]; 3],
+        white: [ff::AVRational; 2],
+        darkest: ff::AVRational,
+        brightest: ff::AVRational,
+        has_primaries: i32,
+        has_luminance: i32,
+    }
+    par.format = ff::AV_PIX_FMT_P010LE;
+    par.color_range = ff::AVCOL_RANGE_MPEG;
+    par.color_primaries = ff::AVCOL_PRI_BT2020;
+    par.color_trc = ff::AVCOL_TRC_SMPTE2084;
+    par.color_space = ff::AVCOL_SPC_BT2020_NCL;
+    let part = |v: f32, den: i32| ff::AVRational { num: (v as f64 * den as f64).round() as i32, den };
+    let at = |p: [f32; 2]| p.map(|v| part(v, 50_000));
+    let [red, green, blue, white] = hdr.primaries;
+    let known = hdr.brightest > hdr.darkest && hdr.darkest >= 0.;
+    let mastering = Mastering {
+        primaries: [at(red), at(green), at(blue)],
+        white: at(white),
+        darkest: part(hdr.darkest.max(0.0001), 10_000),
+        brightest: part(hdr.brightest, 10_000),
+        has_primaries: i32::from(white[1] > 0.),
+        has_luminance: i32::from(known),
+    };
+    // AVContentLightMetadata: the brightest pixel and the brightest picture there can be on that screen
+    let light = [hdr.brightest.round() as u32, hdr.average.round() as u32];
+    let mut add = |kind, from: *const u8, size: usize| {
+        let made =
+            ff::av_packet_side_data_new(&mut par.coded_side_data, &mut par.nb_coded_side_data, kind, size, 0);
+        if made.is_null() {
+            return Err("av_packet_side_data_new failed".to_string());
+        }
+        ptr::copy_nonoverlapping(from, (*made).data, size);
+        Ok(())
+    };
+    let bytes = (&raw const mastering).cast();
+    add(ff::AV_PKT_DATA_MASTERING_DISPLAY_METADATA, bytes, size_of::<Mastering>())?;
+    if known {
+        add(ff::AV_PKT_DATA_CONTENT_LIGHT_LEVEL, light.as_ptr().cast(), size_of_val(&light))?;
+    }
+    Ok(())
+}
+
 unsafe fn add_stream(fmt: *mut ff::AVFormatContext, spec: &StreamSpec) -> Result<i32, String> {
     let st = ff::avformat_new_stream(fmt, ptr::null());
     if st.is_null() {
@@ -187,6 +244,9 @@ unsafe fn add_stream(fmt: *mut ff::AVFormatContext, spec: &StreamSpec) -> Result
         par.codec_type = ff::AVMEDIA_TYPE_VIDEO;
         par.width = spec.width;
         par.height = spec.height;
+        if let Some(hdr) = &spec.hdr {
+            mark_hdr(par, hdr)?;
+        }
     } else {
         par.codec_type = ff::AVMEDIA_TYPE_AUDIO;
         par.sample_rate = spec.sample_rate;

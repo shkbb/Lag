@@ -1,0 +1,453 @@
+// The strip of tiles over the game (owner, 2026-12-22: "like the old Xbox Game Bar"): start / stop recording, save a
+// replay, screenshot, microphone and headphones, open Lag. Opened by a hotkey; shell/strip.rs owns the native window,
+// which covers the whole screen of the game: the rest of it darkens, a click there closes the strip.
+// One filled tile (the replay), everything else quiet; text stays readable over any scene without a blur behind it.
+import { Theme } from "theme/tokens.slint";
+import { Icons, MaterialIcon, LagLogoMark } from "theme/icons.slint";
+
+component StripTile inherits Rectangle {
+    in property <image> icon;
+    in property <string> label;
+    in property <bool> filled;
+    in property <bool> current;
+    // its list is open
+    in property <bool> open;
+    in property <bool> enabled: true;
+    in property <color> ink;
+    in property <color> quiet;
+    in property <length> least: 76px;
+    // every text this tile can show, one per line: it keeps the width of the longest, so the strip never jumps
+    in property <string> room;
+    // the picture slot can be drawn by the caller instead (the Lag mark)
+    in property <bool> own-picture;
+    callback clicked();
+    callback entered();
+    horizontal-stretch: 0;
+    min-width: max(root.least, max(text.preferred-width, widest.preferred-width) + 20px);
+    height: 58px;
+    border-radius: 14px;
+    background: root.filled ? (Theme.is-dark ? Theme.accent : Theme.accent-hover) : (touch.has-hover || root.current || root.open) && root.enabled ? root.ink.with-alpha(0.10) : transparent;
+    border-width: root.current ? 2px : 0px;
+    border-color: root.ink;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.clicked(); }
+    if touch.pressed && root.enabled: Rectangle { border-radius: root.border-radius; background: Theme.press-veil; }
+    if !root.own-picture: MaterialIcon {
+        x: (parent.width - self.width) / 2;
+        y: 10px;
+        size: 22px;
+        source: root.icon;
+        tint: root.filled ? Theme.on-accent : root.enabled ? root.ink : root.quiet;
+    }
+    @children
+    widest := Text {
+        visible: false;
+        text: root.room;
+        font-family: Theme.font-ui;
+        font-size: 12px;
+        font-weight: root.filled ? 600 : 500;
+    }
+    text := Text {
+        x: (parent.width - self.width) / 2;
+        y: 36px;
+        text: root.label;
+        color: root.filled ? Theme.on-accent : root.enabled ? root.ink : root.quiet;
+        font-family: Theme.font-ui;
+        font-size: 12px;
+        font-weight: root.filled ? 600 : 500;
+        wrap: no-wrap;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        changed has-hover => { if self.has-hover { root.entered(); } }
+    }
+}
+
+// The devices to choose from, above (or below) their tile.
+component DeviceMenu inherits Rectangle {
+    in property <string> heading;
+    in property <string> note;
+    in property <[string]> names;
+    in property <int> chosen;
+    // the row the arrow keys are on; -1 = the mouse is used
+    in property <int> current: -1;
+    in property <color> ink;
+    in property <color> quiet;
+    callback picked(int);
+    callback entered();
+    private property <length> row-height: 38px;
+    width: 330px;
+    height: column.preferred-height;
+    border-radius: 18px;
+    background: Theme.surface-app.with-alpha(Theme.is-dark ? 0.94 : 0.96);
+    border-width: 1px;
+    border-color: root.ink.with-alpha(0.14);
+    changed current => {
+        if root.current >= 0 {
+            list.viewport-y = clamp(list.viewport-y, list.height - (root.current + 1) * root.row-height, -root.current * root.row-height);
+        }
+    }
+    // nothing behind the card is pressed through it
+    TouchArea { }
+    column := VerticalLayout {
+        width: root.width;
+        padding: 7px;
+        Rectangle {
+            height: 32px;
+            Text {
+                x: 13px; width: parent.width - 26px;
+                text: root.heading; color: root.quiet; vertical-alignment: center; overflow: elide;
+                font-family: Theme.font-ui; font-size: 12px; font-weight: 600;
+            }
+        }
+        list := Flickable {
+            height: min(root.names.length, 7) * root.row-height;
+            viewport-height: root.names.length * root.row-height;
+            for name[i] in root.names: Rectangle {
+                y: i * root.row-height;
+                width: list.width;
+                height: root.row-height;
+                border-radius: 11px;
+                background: touch.has-hover || root.current == i ? root.ink.with-alpha(0.10) : transparent;
+                border-width: root.current == i ? 2px : 0px;
+                border-color: root.ink;
+                accessible-role: button;
+                accessible-label: name;
+                accessible-action-default => { root.picked(i); }
+                Rectangle {
+                    x: 13px; width: 8px; height: 8px; border-radius: 4px;
+                    background: Theme.is-dark ? Theme.accent : Theme.accent-hover;
+                    visible: root.chosen == i;
+                }
+                Text {
+                    x: 31px; width: parent.width - 41px;
+                    text: name; color: root.ink; overflow: elide; vertical-alignment: center;
+                    font-family: Theme.font-ui; font-size: 13px; font-weight: root.chosen == i ? 600 : 400;
+                }
+                touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.picked(i); }
+                    changed has-hover => { if self.has-hover { root.entered(); } }
+                }
+            }
+        }
+        Rectangle {
+            visible: root.note != "";
+            height: self.visible ? note-text.height + 17px : 0px;
+            note-text := Text {
+                x: 13px; y: 8px; width: root.width - 40px; height: self.preferred-height;
+                text: root.note; color: root.quiet; wrap: word-wrap;
+                font-family: Theme.font-ui; font-size: 12px;
+            }
+        }
+    }
+}
+
+export component GameStripWindow inherits Window {
+    title: "Lag strip";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    in property <string> theme-mode: "dark";
+    changed theme-mode => { Theme.mode = root.theme-mode; }
+    init => { Theme.mode = root.theme-mode; }
+
+    in property <bool> shown: false;
+    // the rest of the screen darkens
+    in property <bool> dim: true;
+    in property <bool> recording;
+    in property <bool> starting;
+    // the replay tile: coloured while recording, pressable when no save is under way
+    in property <bool> save-filled;
+    in property <bool> save-enabled;
+    in property <bool> mic-on: true;
+    in property <bool> mic-available: true;
+    // texts come ready from Rust, in the current language
+    in property <string> record-label;
+    in property <string> target-label;
+    in property <string> save-label;
+    in property <string> save-room;
+    in property <string> shot-label;
+    in property <string> mic-label;
+    in property <string> mic-room;
+    in property <string> mic-heading;
+    in property <[string]> mics;
+    in property <int> mic-chosen;
+    in property <string> output-label;
+    in property <string> output-heading;
+    in property <string> output-note;
+    in property <[string]> outputs;
+    in property <int> output-chosen;
+    // the part of the window the strip may be in (the screen without the taskbar), and where in the free space of it
+    // the strip is: 0 = left / top, 1 = right / bottom
+    in property <length> free-x: 0px;
+    in property <length> free-y: 0px;
+    in property <length> free-width: root.width;
+    in property <length> free-height: root.height;
+    in-out property <float> at-x: 0.5;
+    in-out property <float> at-y: 0.97;
+    // 0 record, 1 save, 2 screenshot, 3 microphone, 4 list of microphones, 5 headphones, 6 open Lag
+    callback activate(int);
+    // menu 1 = a microphone, 2 = an output; the row of its list
+    callback choose(int, int);
+    callback close();
+    // dragged to another place (at-x, at-y)
+    callback placed();
+    // the tile the arrow keys are on; -1 = the mouse is used, no ring
+    in-out property <int> current: -1;
+    // the open list: 0 none, 1 microphones, 2 outputs; the row the arrow keys are on
+    in-out property <int> menu: 0;
+    in-out property <int> menu-row: -1;
+
+    private property <color> ink: Theme.text-hi;
+    private property <color> quiet: Theme.text-kbd;
+    private property <color> stop-ink: Theme.is-dark ? #FF8A8A : #8E1B26;
+    private property <int> tiles: 7;
+    preferred-width: 64px;
+    preferred-height: 64px;
+
+    function step(by: int) {
+        root.menu = 0;
+        root.current = root.current < 0 ? (by > 0 ? 0 : root.tiles - 1) : Math.mod(root.current + by + root.tiles, root.tiles);
+    }
+    // `keys`: opened by the keyboard, the ring is on the device chosen now
+    function open-menu(which: int, keys: bool) {
+        root.menu = root.menu == which ? 0 : which;
+        root.menu-row = !keys || root.menu == 0 ? -1 : which == 1 ? root.mic-chosen : root.output-chosen;
+    }
+    function press(tile: int, keys: bool) {
+        if tile == 4 { root.open-menu(1, keys); }
+        else if tile == 5 { root.open-menu(2, keys); }
+        else { root.menu = 0; root.activate(tile); }
+    }
+    function pick(row: int) {
+        root.choose(root.menu, row);
+        root.menu = 0;
+    }
+
+    forward-focus: keys;
+    keys := FocusScope {
+        width: root.width;
+        height: root.height;
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                if root.menu != 0 { root.menu = 0; } else { root.close(); }
+                return accept;
+            }
+            if event.text == Key.UpArrow || event.text == Key.DownArrow {
+                if root.menu != 0 {
+                    root.menu-row = clamp(root.menu-row + (event.text == Key.UpArrow ? -1 : 1), 0, (root.menu == 1 ? root.mics.length : root.outputs.length) - 1);
+                } else if root.current == 3 || root.current == 4 {
+                    root.open-menu(1, true);
+                } else if root.current == 5 {
+                    root.open-menu(2, true);
+                }
+                return accept;
+            }
+            if event.text == Key.RightArrow || (event.text == Key.Tab && !event.modifiers.shift) { root.step(1); return accept; }
+            if event.text == Key.LeftArrow || event.text == Key.Backtab || event.text == Key.Tab { root.step(-1); return accept; }
+            if (event.text == Key.Return || event.text == " ") && !event.repeat {
+                if root.menu != 0 {
+                    if root.menu-row >= 0 { root.pick(root.menu-row); }
+                } else if root.current >= 0 {
+                    root.press(root.current, true);
+                }
+                return accept;
+            }
+            return reject;
+        }
+        Rectangle {
+            background: #000000;
+            opacity: root.shown && root.dim ? 0.55 : 0;
+            animate opacity { duration: root.shown ? Theme.dur-flyout : 0ms; easing: ease-out; }
+        }
+        // beside the strip: the open list closes, then the strip
+        TouchArea {
+            clicked => { if root.menu != 0 { root.menu = 0; } else { root.close(); } }
+        }
+        bar := Rectangle {
+            width: tiles-row.preferred-width;
+            height: 72px;
+            x: round((root.free-x + root.at-x * max(0px, root.free-width - self.width)) / 1phx) * 1phx;
+            y: round((root.free-y + root.at-y * max(0px, root.free-height - self.height)) / 1phx) * 1phx;
+            opacity: root.shown ? 1 : 0;
+            animate opacity { duration: root.shown ? Theme.dur-flyout : 0ms; easing: ease-out; }
+            border-radius: 20px;
+            background: Theme.surface-app.with-alpha(Theme.is-dark ? 0.88 : 0.92);
+            border-width: 1px;
+            border-color: Theme.mode == "winter" ? #7CC8FF55 : root.ink.with-alpha(0.14);
+            // Winter: the mountains at night under the tiles and a little snow. It does not move: a game runs below.
+            // They fade out before the round corners: on Linux the strip is drawn by the software renderer, which cuts
+            // nothing to a round shape.
+            if Theme.mode == "winter" && root.shown: Rectangle {
+                x: 20px; y: 1px;
+                width: parent.width - 40px;
+                height: parent.height - 2px;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: self.width * 9 / 16;
+                    y: parent.height - self.height * 0.70;
+                    source: @image-url("theme/winter-backdrop.jpg");
+                    opacity: 0.42;
+                }
+                Rectangle {
+                    x: 0px;
+                    width: 90px;
+                    background: @linear-gradient(90deg, Theme.surface-app, Theme.surface-app.with-alpha(0));
+                }
+                Rectangle {
+                    x: parent.width - self.width;
+                    width: 90px;
+                    background: @linear-gradient(270deg, Theme.surface-app, Theme.surface-app.with-alpha(0));
+                }
+                for i in 18: Rectangle {
+                    x: parent.width * mod(i * 0.618034 + 0.07, 1);
+                    y: parent.height * mod(i * 0.381966 + 0.11, 1);
+                    width: 1.5px + 0.75px * mod(i * 7, 3);
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: #EAF7FF;
+                    opacity: 0.22 + 0.12 * mod(i * 5, 3);
+                }
+            }
+            // dragged by its background or the handle on the left
+            TouchArea {
+                property <bool> dragged;
+                mouse-cursor: move;
+                pointer-event(event) => {
+                    if event.button == PointerEventButton.left {
+                        if event.kind == PointerEventKind.down { self.dragged = false; root.menu = 0; }
+                        else if event.kind != PointerEventKind.move && self.dragged { self.dragged = false; root.placed(); }
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        self.dragged = true;
+                        if root.free-width > bar.width {
+                            root.at-x = clamp((bar.x + self.mouse-x - self.pressed-x - root.free-x) / (root.free-width - bar.width), 0, 1);
+                        }
+                        if root.free-height > bar.height {
+                            root.at-y = clamp((bar.y + self.mouse-y - self.pressed-y - root.free-y) / (root.free-height - bar.height), 0, 1);
+                        }
+                    }
+                }
+            }
+            tiles-row := HorizontalLayout {
+                padding: 7px;
+                spacing: 4px;
+                Rectangle {
+                    width: 12px;
+                    Rectangle { x: 5px; width: 3px; height: 22px; border-radius: 1.5px; background: root.ink.with-alpha(0.28); }
+                }
+                record := Rectangle {
+                    horizontal-stretch: 0;
+                    width: 148px;
+                    height: 58px;
+                    border-radius: 14px;
+                    background: record-touch.has-hover || root.current == 0 ? root.ink.with-alpha(0.10) : transparent;
+                    border-width: root.current == 0 ? 2px : 0px;
+                    border-color: root.ink;
+                    accessible-role: button;
+                    accessible-label: root.record-label + ", " + root.target-label;
+                    accessible-action-default => { root.activate(0); }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 3px;
+                        padding-left: 8px;
+                        padding-right: 8px;
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            MaterialIcon { size: 18px; source: root.recording ? Icons.stop : Icons.record-circle; tint: root.stop-ink; }
+                            Text {
+                                text: root.record-label; color: root.ink; vertical-alignment: center;
+                                font-family: Theme.font-ui; font-size: 12px; font-weight: 600; wrap: no-wrap;
+                            }
+                        }
+                        Text {
+                            text: root.target-label; color: root.quiet; horizontal-alignment: center;
+                            font-family: Theme.font-ui; font-size: 12px; overflow: elide;
+                        }
+                    }
+                    record-touch := TouchArea {
+                        enabled: !root.starting;
+                        mouse-cursor: pointer;
+                        clicked => { root.press(0, false); }
+                        changed has-hover => { if self.has-hover { root.current = -1; } }
+                    }
+                }
+                StripTile {
+                    least: 112px; ink: root.ink; quiet: root.quiet; current: root.current == 1;
+                    icon: Icons.content-save; label: root.save-label; room: root.save-room;
+                    filled: root.save-filled; enabled: root.save-enabled;
+                    clicked => { root.press(1, false); } entered => { root.current = -1; }
+                }
+                StripTile {
+                    ink: root.ink; quiet: root.quiet; current: root.current == 2;
+                    icon: Icons.camera; label: root.shot-label;
+                    clicked => { root.press(2, false); } entered => { root.current = -1; }
+                }
+                Rectangle {
+                    width: 9px;
+                    Rectangle { width: 1px; height: 38px; background: root.ink.with-alpha(0.14); }
+                }
+                // the microphone: off / on, and the arrow to its list
+                HorizontalLayout {
+                    spacing: 0px;
+                    StripTile {
+                        least: 88px; ink: root.ink; quiet: root.quiet; current: root.current == 3; enabled: root.mic-available;
+                        icon: root.mic-on ? Icons.microphone : Icons.microphone-off; label: root.mic-label; room: root.mic-room;
+                        clicked => { root.press(3, false); } entered => { root.current = -1; }
+                    }
+                    mic-list := Rectangle {
+                        width: 26px; height: 58px; border-radius: 10px;
+                        background: mic-list-touch.has-hover || root.current == 4 || root.menu == 1 ? root.ink.with-alpha(0.10) : transparent;
+                        border-width: root.current == 4 ? 2px : 0px;
+                        border-color: root.ink;
+                        accessible-role: button;
+                        accessible-label: root.mic-heading;
+                        accessible-action-default => { root.press(4, false); }
+                        MaterialIcon {
+                            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                            size: 18px; source: Icons.chevron-up; tint: root.ink;
+                        }
+                        mic-list-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.press(4, false); }
+                            changed has-hover => { if self.has-hover { root.current = -1; } }
+                        }
+                    }
+                }
+                output := StripTile {
+                    least: 88px; ink: root.ink; quiet: root.quiet; current: root.current == 5; open: root.menu == 2;
+                    icon: Icons.headphones; label: root.output-label;
+                    clicked => { root.press(5, false); } entered => { root.current = -1; }
+                }
+                StripTile {
+                    least: 58px; ink: root.ink; quiet: root.quiet; current: root.current == 6; own-picture: true; label: "Lag";
+                    clicked => { root.press(6, false); } entered => { root.current = -1; }
+                    LagLogoMark { x: (parent.width - self.width) / 2; y: 10px; size: 22px; stroke: root.ink; }
+                }
+            }
+        }
+        if root.shown && root.menu != 0: DeviceMenu {
+            property <length> tile: root.menu == 1 ? mic-list.absolute-position.x + mic-list.width / 2 : output.absolute-position.x + output.width / 2;
+            x: round(clamp(self.tile - self.width / 2, root.free-x + 8px, max(root.free-x + 8px, root.free-x + root.free-width - self.width - 8px)) / 1phx) * 1phx;
+            // above the strip; below it when the strip is at the top of the screen
+            y: bar.y - self.height - 10px >= root.free-y ? bar.y - self.height - 10px : bar.y + bar.height + 10px;
+            ink: root.ink; quiet: root.quiet;
+            heading: root.menu == 1 ? root.mic-heading : root.output-heading;
+            note: root.menu == 1 ? "" : root.output-note;
+            names: root.menu == 1 ? root.mics : root.outputs;
+            chosen: root.menu == 1 ? root.mic-chosen : root.output-chosen;
+            current: root.menu-row;
+            picked(row) => { root.pick(row); }
+            entered => { root.menu-row = -1; }
+        }
+    }
+}

@@ -5,6 +5,8 @@ pub mod library;
 pub mod main_vm;
 pub mod player;
 pub mod settings;
+#[cfg(target_os = "linux")]
+pub mod video;
 
 use crate::app_ctx::AppCtx;
 use std::rc::Rc;

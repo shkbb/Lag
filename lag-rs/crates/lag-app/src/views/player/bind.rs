@@ -12,7 +12,7 @@ pub(super) fn bind_library_events(ui: &AppWindow, ctx: &Rc<AppCtx>, page: &Playe
         ctx.on_clips_changed(move |clips, changed| {
             if let Some(ui) = weak.upgrade() {
                 let h = host.borrow();
-                sync_sidebar_from_shared(&ui, h.as_ref().map(|x| &x.overlay), clips, changed);
+                sync_sidebar_from_shared(&ui, h.as_ref().map(|h| h.controls(&ui)), clips, changed);
             }
         });
     }
@@ -26,9 +26,8 @@ pub(super) fn bind_library_events(ui: &AppWindow, ctx: &Rc<AppCtx>, page: &Playe
                 let dur = format_total_duration(seconds);
                 ui.global::<PlayerVM>().set_total_duration(dur.clone().into());
                 if let Some(h) = host.borrow().as_ref() {
-                    h.overlay.set_theme_mode(s.theme.as_deref().unwrap_or("dark").into());
-                    h.overlay.global::<Tr>().set_rev(ui.global::<Tr>().get_rev());
-                    h.overlay.global::<PlayerOverlayVM>().set_total_duration(dur.into());
+                    h.follow_settings(&ui, s.theme.as_deref().unwrap_or("dark"));
+                    h.controls(&ui).set_total_duration(dur.into());
                 }
             }
         });
@@ -146,7 +145,7 @@ pub(super) fn bind_transport(ui: &AppWindow, ctx: &Rc<AppCtx>, page: &PlayerPage
                 vm.set_mute_flash(false);
                 vm.set_mute_flash(true);
                 if let Some(h) = host.borrow().as_ref() {
-                    let ovm = h.overlay.global::<PlayerOverlayVM>();
+                    let ovm = h.controls(&ui);
                     ovm.set_muted(muted);
                     ovm.set_mute_flash(false);
                     ovm.set_mute_flash(true);
@@ -289,7 +288,7 @@ pub(super) fn bind_view(ui: &AppWindow, page: &PlayerPage) {
             let Some(ui) = weak.upgrade() else { return };
             if !ui.global::<MainVM>().get_is_fullscreen() && !overlay_pinned.get() {
                 if let Some(h) = host.borrow().as_ref() {
-                    h.overlay.global::<PlayerOverlayVM>().set_controls(false);
+                    h.controls(&ui).set_controls(false);
                 }
             }
         });
@@ -313,10 +312,10 @@ pub(super) fn bind_view(ui: &AppWindow, page: &PlayerPage) {
             if let Some(h) = host.borrow().as_ref() {
                 let paused = !ui.global::<PlayerVM>().get_is_playing();
                 if in_bottom || in_right || paused {
-                    let ovm = h.overlay.global::<PlayerOverlayVM>();
+                    let ovm = h.controls(&ui);
                     ovm.set_controls(in_bottom);
                     ovm.set_sidebar(in_right);
-                    h.overlay_suppressed.set(false);
+                    h.wake();
                 }
             }
             sync_now();
@@ -337,21 +336,18 @@ pub(super) fn bind_view(ui: &AppWindow, page: &PlayerPage) {
         let applied_at = cover_applied_at.clone();
         let weak = ui.as_weak();
         let fade: FullscreenFade = Rc::new(move |apply: Box<dyn FnOnce()>| {
-            let main = weak.upgrade().and_then(|ui| {
-                if ui.window().is_visible() && !ui.window().is_minimized() {
-                    nofocus::hwnd(ui.window())
-                } else {
-                    None
-                }
-            });
-            let Some(main) = main else {
+            let shown = |ui: &AppWindow| {
+                let w = ui.window();
+                w.is_visible() && !w.is_minimized() && nofocus::handle(w) != 0
+            };
+            let Some(ui) = weak.upgrade().filter(shown) else {
                 apply();
                 return;
             };
             if fade_in_pending.get() {
                 return; // a switch is already running
             }
-            crate::shell::fade_cover::show(main, 0);
+            crate::shell::fade_cover::show(&ui, 0);
             let step = Cell::new(0i64);
             let apply = RefCell::new(Some(apply));
             let pending = fade_in_pending.clone();

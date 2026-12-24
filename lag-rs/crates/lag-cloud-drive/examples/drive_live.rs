@@ -8,8 +8,8 @@ use lag_cloud::provider::CloudProvider;
 use lag_cloud::sync::{AccountClient, UploadRequest};
 use lag_cloud::{AccountId, ClipId, ProviderKind};
 use lag_cloud_drive::tokens::TokenStore;
-use lag_cloud_drive::winhttp::WinHttp;
-use lag_cloud_drive::{oauth, win, ClientConfig, GoogleDrive};
+use lag_cloud_drive::NativeHttp;
+use lag_cloud_drive::{oauth, os, ClientConfig, GoogleDrive};
 use std::io::Cursor;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
@@ -21,10 +21,11 @@ fn mb(bytes: u64) -> String {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let client = ClientConfig::built_in().ok_or("no OAuth client: lag-rs/cloud-secrets.env missing at build time")?;
-    let http = Arc::new(WinHttp::new()?);
+    let http = Arc::new(NativeHttp::new()?);
 
     println!("1. sign-in: the browser opens Google's page (5 min to finish)...");
-    let tokens = oauth::sign_in(http.as_ref(), &client, &win::open_browser, Duration::from_secs(300), &AtomicBool::new(false))?;
+    let tokens =
+        oauth::sign_in(http.as_ref(), &client, &os::open_browser, Duration::from_secs(300), &AtomicBool::new(false))?;
     let account = AccountId::new(ProviderKind::GoogleDrive, &tokens.sub);
     println!("   signed in as {} ({account})", tokens.email);
     let store = TokenStore::for_user().ok_or("no LOCALAPPDATA")?;

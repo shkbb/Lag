@@ -189,6 +189,15 @@ Current main-window size, kept up to date by AppWindow. Used by full-window popu
 | `warning-summary` | in property | `string` |  |
 | `overlay-boxes` | in property | `[OverlayBoxData]` |  |
 | `overlay-enabled` | in property | `bool` |  |
+| `screen-boxes` | in property | `[ScreenBoxData]` | several screens in one video: the boxes of the layout (lowest first), all the screens there are, the picture's width by height, the line about the video's size |
+| `screens-all` | in property | `[ScreenBoxData]` |  |
+| `screens-aspect` | in property | `float` |  |
+| `screens-size` | in property | `string` |  |
+| `screens-custom` | in property | `bool` |  |
+| `screen-selected` | in property | `int` |  |
+| `screen-grab` | callback | `(int)` |  |
+| `screen-drag` | callback | `(int  edges: 1 left, 2 right, 4 top, 8 bottom , float, float)` |  |
+| `screen-drop` | callback | `()` |  |
 | `mic-level` | in property | `float` |  |
 | `output-level` | in property | `float` |  |
 | `gate-threshold` | in property | `float` |  |
@@ -275,6 +284,7 @@ Current main-window size, kept up to date by AppWindow. Used by full-window popu
 | `speed` | in property | `float` |  |
 | `audio-track` | in property | `int` |  |
 | `audio-track-count` | in property | `int` |  |
+| `discord-track` | in property | `int` |  |
 | `clips` | in property | `[PlayerClip]` |  |
 | `total-duration` | in property | `string` |  |
 | `total-size` | in property | `string` |  |
@@ -299,6 +309,10 @@ Current main-window size, kept up to date by AppWindow. Used by full-window popu
 | `video-pointer` | callback | `(float, float)` | fullscreen: mouse moved over the video (the native surface passes hit-testing to this window) |
 | `cursor-hidden` | in-out property | `bool` | fullscreen, overlay hidden: cursor hidden after idle |
 | `synthetic-move` | callback | `() -> bool` | see PlayerOverlayVM.synthetic-move |
+| `in-scene` | in property | `bool` | Linux: the video and its controls are part of the page (Windows shows them in native windows above it) |
+| `frame` | in property | `image` |  |
+| `frame-visible` | in property | `bool` |  |
+| `cover` | in property | `float` | black over the window while fullscreen switches, 0..1 |
 
 ### EditorVM
 
@@ -453,6 +467,7 @@ Current main-window size, kept up to date by AppWindow. Used by full-window popu
 | `smooth-slowmo` | in property | `bool` |  |
 | `audio-track` | in property | `int` |  |
 | `audio-track-count` | in property | `int` |  |
+| `discord-track` | in property | `int` |  |
 | `error` | in property | `string` |  |
 | `mute-flash` | in-out property | `bool` |  |
 | `controls` | in-out property | `bool` |  |
@@ -542,6 +557,20 @@ Middle-button autoscroll, as in a browser (owner, 2026-11-21: "hold the wheel an
 |---|---|---|---|
 | `text` | field | `string` |  |
 | `tier` | field | `int` | 0 = default, 1 = caution, >= 2 = extreme |
+
+### ScreenBoxData
+
+a screen in a video of several (Settings > Video): its place in parts of the picture (0..1)
+
+| Name | Type |
+|---|---|
+| `name` | `string` |
+| `size` | `string` |
+| `x` | `float` |
+| `y` | `float` |
+| `width` | `float` |
+| `height` | `float` |
+| `shown` | `bool` |
 
 ### OverlayBoxData
 

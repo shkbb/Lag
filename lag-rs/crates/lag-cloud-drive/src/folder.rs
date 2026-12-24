@@ -232,7 +232,7 @@ impl CloudProvider for FolderStorage {
     }
 
     fn space(&self) -> CloudResult<ProviderSpace> {
-        crate::win::disk_space(&self.base).ok_or_else(|| CloudError::Transient("the folder cannot be reached".into()))
+        crate::os::disk_space(&self.base).ok_or_else(|| CloudError::Transient("the folder cannot be reached".into()))
     }
 
     fn stream(&self, file_id: &str) -> CloudResult<StreamSource> {

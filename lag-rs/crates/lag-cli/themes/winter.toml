@@ -1,0 +1,16 @@
+name = "Winter"
+
+[style]
+effect = "snow"
+
+[colors]
+background = "#0A1521"
+text = "#E8F3FB"
+dim = "#7C97AE"
+accent = "#7CC8FF"
+accent2 = "#EAF7FF"
+line = "#1C3246"
+selection = "#13283A"
+recording = "#FF6B7A"
+success = "#93E5C4"
+warning = "#FFD48A"

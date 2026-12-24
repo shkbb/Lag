@@ -30,13 +30,6 @@ pub(super) fn run(ui: &AppWindow, page: PlayerPage, events: mpsc::Receiver<Messa
 
     let weak_timer = Rc::downgrade(&timer);
     let mut was_visible = true;
-    let last_focus_class = RefCell::new(String::new());
-    // fullscreen idle: when the controls went away (their fade-out must finish before the overlay window hides)
-    let idle_since: Cell<Option<Instant>> = Cell::new(None);
-    // OS cursor position at the last tick and when it last changed (fullscreen cursor idle)
-    let cursor_last = Cell::new((i32::MIN, i32::MIN));
-    let cursor_moved_at = Cell::new(Instant::now());
-    let cursor_proc_on = Cell::new(0isize); // overlay HWND that already has cursor_proc
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(33), move || {
         // Prepare the child HWND before the first Load, as in 2.2.3.
         ensure_native_host();
@@ -75,6 +68,7 @@ pub(super) fn run(ui: &AppWindow, page: PlayerPage, events: mpsc::Receiver<Messa
                         vm.set_is_playing(s.is_playing);
                         vm.set_position(s.norm_position);
                         vm.set_audio_track_count(s.audio_track_count);
+                        vm.set_discord_track(s.discord_track);
                         vm.set_error(s.error.as_str().into());
                         if delta.select_default_track {
                             let _ = commands.send(Command::Track(0));
@@ -97,7 +91,7 @@ pub(super) fn run(ui: &AppWindow, page: PlayerPage, events: mpsc::Receiver<Messa
         // Lift the fullscreen cover once the window has settled and the video (if any) is back on screen.
         if fade_in_pending.get() {
             let since = cover_applied_at.get().map(|t| t.elapsed()).unwrap_or_default();
-            let video_back = host.borrow().as_ref().is_some_and(|h| h.surface.is_visible())
+            let video_back = host.borrow().as_ref().is_some_and(|h| h.video_visible())
                 || !vm.get_has_clip()
                 || vm.get_is_image()
                 || !page_visible;
@@ -129,69 +123,9 @@ pub(super) fn run(ui: &AppWindow, page: PlayerPage, events: mpsc::Receiver<Messa
         }
 
         if let Some(h) = host.borrow().as_ref() {
-            h.check_cursor_auto_hide(mvm.get_is_fullscreen(), overlay_pinned.get());
-            keep_keyboard_focus(h.main_hwnd, nofocus::hwnd(h.overlay.window()), &last_focus_class);
-            {
-                let ovm = h.overlay.global::<PlayerOverlayVM>();
-                let idle = mvm.get_is_fullscreen()
-                    && session.borrow().is_playing
-                    && !ovm.get_controls()
-                    && !ovm.get_sidebar()
-                    && !overlay_pinned.get();
-                if idle {
-                    let since = idle_since.get().unwrap_or_else(|| {
-                        let now = Instant::now();
-                        idle_since.set(Some(now));
-                        now
-                    });
-                    // 300 ms > the 250 ms fade-out of the bar / clip list: hide the window only after it played
-                    if since.elapsed() >= Duration::from_millis(300) {
-                        if !h.overlay_suppressed.get() {
-                            // hidden by inactivity -> keep the cursor hidden over the main window too
-                            ui.global::<PlayerVM>().set_cursor_hidden(ovm.get_cursor_idle());
-                        }
-                        h.overlay_suppressed.set(true);
-                    }
-                } else {
-                    idle_since.set(None);
-                    if !mvm.get_is_fullscreen() || !session.borrow().is_playing {
-                        h.overlay_suppressed.set(false); // windowed, or paused (the big play button must show)
-                    }
-                }
-                // keep the cursor hidden while idle and playing (see hide_cursor_over). Owner, 2026-11-17:
-                // windowed worked, fullscreen did not - there the hide depended on a main-window Slint timer
-                // that only a pointer event over the main window started (and the overlay hiding under a
-                // still cursor sends none that counts). Idle is now measured here from the OS cursor itself.
-                let mut pt = POINT::default();
-                if unsafe { GetCursorPos(&mut pt) }.is_ok() && cursor_last.get() != (pt.x, pt.y) {
-                    cursor_last.set((pt.x, pt.y));
-                    cursor_moved_at.set(Instant::now());
-                }
-                if session.borrow().is_playing && mvm.get_current_page() == Page::Player {
-                    let mut area = RECT::default();
-                    let still = cursor_moved_at.get().elapsed() >= Duration::from_millis(2500);
-                    let target = if h.overlay_shown.get() && ovm.get_cursor_idle() {
-                        nofocus::hwnd(h.overlay.window())
-                    } else if mvm.get_is_fullscreen() && still && !overlay_pinned.get() {
-                        Some(h.main_hwnd)
-                    } else {
-                        None
-                    };
-                    if let Some(ov) = nofocus::hwnd(h.overlay.window()) {
-                        if cursor_proc_on.get() != ov.0 as isize {
-                            install_cursor_proc(ov);
-                            cursor_proc_on.set(ov.0 as isize);
-                        }
-                    }
-                    match target {
-                        Some(w) if unsafe { GetWindowRect(w, &mut area) }.is_ok() => hide_cursor_over(area),
-                        _ => release_cursor_hide(),
-                    }
-                } else {
-                    release_cursor_hide();
-                }
-            }
-            sync_overlay_from_vm(&ui, &h.overlay, &session.borrow());
+            h.check_cursor_auto_hide(&ui, overlay_pinned.get());
+            h.follow_pointer(&ui, session.borrow().is_playing, overlay_pinned.get());
+            sync_controls(&ui, &h.controls(&ui));
             let ready = session.borrow().video_ready;
             h.sync(&ui, logical_rect.get(), fs_transition.get(), ready);
         }

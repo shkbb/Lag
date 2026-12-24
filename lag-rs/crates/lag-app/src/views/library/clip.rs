@@ -1,18 +1,16 @@
 //! One library entry (`ClipEntry`), media file types, thumbnail / library paths.
 
-use super::os::*;
 use chrono::{NaiveDate, NaiveDateTime};
-use lag_core::settings::SettingsData;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Sentinel filter key for the "Desktop" chip (LibraryViewModel.cs:72).
 pub const DESKTOP_FILTER_KEY: &str = "\u{0001}desktop";
 
-/// Video container extensions in exact C# pattern order (LibraryViewModel.cs:184).
-pub(super) const VIDEO_EXTENSIONS: &[&str] = &["mp4", "mkv", "mov", "avi", "gif"];
-/// Screenshot extensions in exact C# pattern order (LibraryViewModel.cs:187).
-pub(super) const IMAGE_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg"];
+pub use lag_service::library::{
+    default_thumbnail_cache_dir, is_image_file, resolve_library_dir, thumbnail_cache_path, IMAGE_EXTENSIONS,
+    VIDEO_EXTENSIONS,
+};
 
 pub(super) const THUMB_CACHE_LIMIT: usize = 600;
 pub(super) const DOTNET_WINDOWS_FILETIME_TICKS_OFFSET: i64 = 504_911_232_000_000_000;
@@ -111,37 +109,9 @@ pub(super) fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
     }
 }
 
-pub fn is_image_file(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|ext| IMAGE_EXTENSIONS.iter().any(|p| ext.eq_ignore_ascii_case(p)))
-}
-
 pub(super) fn pattern_rank(path: &Path) -> Option<usize> {
     let ext = path.extension()?.to_str()?;
     VIDEO_EXTENSIONS.iter().chain(IMAGE_EXTENSIONS.iter()).position(|p| ext.eq_ignore_ascii_case(p))
-}
-
-pub(super) fn is_video_file(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|ext| VIDEO_EXTENSIONS.iter().any(|p| ext.eq_ignore_ascii_case(p)))
-}
-
-/// Deterministic disk thumbnail path: `%LocalAppData%\Lag\thumbnails\{UPPER_MD5(lower_utf8_path)}.jpg`.
-pub fn thumbnail_cache_path(thumb_cache_dir: &Path, video_path: &str) -> PathBuf {
-    thumb_cache_dir.join(format!("{}.jpg", lag_core::metadata::path_hash(video_path)))
-}
-
-pub fn default_thumbnail_cache_dir() -> Option<PathBuf> {
-    lag_core::hardware::local_appdata().map(|p| p.join("Lag").join("thumbnails"))
-}
-
-pub fn resolve_library_dir(settings: &SettingsData) -> PathBuf {
-    if let Some(p) = settings.library_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        return PathBuf::from(p);
-    }
-    videos_folder().unwrap_or_else(|| PathBuf::from(".")).join("Lag")
 }
 
 impl Default for ClipEntry {

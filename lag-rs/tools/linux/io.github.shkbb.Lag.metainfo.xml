@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.shkbb.Lag</id>
+  <name>Lag</name>
+  <summary>Instant replay, recording and clips</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="io.github.shkbb"><name>shkbb</name></developer>
+  <description>
+    <p>Lag keeps the last minutes of a game or of the desktop and saves them with one key.</p>
+    <ul>
+      <li>Recording on the graphics card (VAAPI, NVENC) or on the processor</li>
+      <li>Screenshots, a microphone track, a camera and statistics in the picture</li>
+      <li>A library, a player and an editor for the clips</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.shkbb.Lag.desktop</launchable>
+  <url type="homepage">https://github.com/shkbb/Lag</url>
+  <url type="bugtracker">https://github.com/shkbb/Lag/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>

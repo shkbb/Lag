@@ -5,16 +5,28 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+lag-audio = { workspace = true }
+lag-core = { workspace = true }
 lag-ffi = { workspace = true }
 log = { workspace = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+serde = { workspace = true }
+zbus = { version = "5.14", default-features = false, features = ["async-io", "blocking-api"] }
+tiny-skia = { version = "0.12", default-features = false, features = ["std", "simd"] }
+ab_glyph = "0.2"
+# the monitors as the desktop has them (linux/monitors.rs)
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+x11rb = { version = "0.13", features = ["damage", "randr", "shm", "xfixes", "xinput"] }
+
 [target.'cfg(windows)'.dependencies]
-lag-audio = { workspace = true }
 windows-core = { workspace = true }
 windows = { workspace = true, features = [
     "Foundation", "Graphics", "Graphics_Capture", "Graphics_DirectX", "Graphics_DirectX_Direct3D11",
-    "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi",
-    "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11",
+    "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D_Fxc", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Devices_Display", "Win32_System_WinRT", "Win32_System_WinRT_Direct3D11",
     "Win32_System_WinRT_Graphics_Capture", "Win32_System_Com", "Win32_System_Performance", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_WindowsAndMessaging", "Security_Authorization_AppCapabilityAccess", "Win32_System_SystemInformation",
     "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_DirectWrite",
@@ -25,6 +37,3 @@ windows = { workspace = true, features = [
 windows-future = "0.3"
 
 windows-numerics = "0.3"
-
-[target.'cfg(windows)'.dev-dependencies]
-lag-core = { workspace = true }

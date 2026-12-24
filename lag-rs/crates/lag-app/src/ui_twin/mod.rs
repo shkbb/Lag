@@ -23,7 +23,7 @@ pub fn load_builtin() -> Result<std::time::Duration, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
     use std::rc::Rc;
@@ -35,14 +35,19 @@ mod tests {
         }
     }
 
+    /// A window with Lag's whole interface that nobody sees.
+    pub(crate) fn headless_window() -> AppWindow {
+        let _ = slint::platform::set_platform(Box::new(Headless(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))));
+        let ui_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
+        rt::load(&ui_dir.join("app.slint"), &ui_dir).expect("Lag's UI compiles at run time");
+        AppWindow::new().expect("window")
+    }
+
     /// The generated API drives Lag's whole interpreted UI exactly like the compiled one: typed properties,
     /// structs in models, enums, callbacks both ways.
     #[test]
     fn the_twin_drives_the_interpreted_ui() {
-        let _ = slint::platform::set_platform(Box::new(Headless(MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer))));
-        let ui_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("ui");
-        rt::load(&ui_dir.join("app.slint"), &ui_dir).expect("Lag's UI compiles at run time");
-        let ui = AppWindow::new().expect("window");
+        let ui = headless_window();
 
         let main = ui.global::<MainVM>();
         main.set_is_recording(true);

@@ -55,7 +55,7 @@ pub(super) enum MpvCommand {
     Rotate(i32),
     /// mpv video equalizer brightness (-100 = black): the reveal fade of a freshly loaded clip.
     Brightness(i64),
-    Audio(bool, usize, i32),
+    Audio(bool, usize, i32, Option<[usize; 2]>),
 }
 
 impl MpvCommand {
@@ -95,6 +95,7 @@ pub(super) fn mpv_worker(rx: mpsc::Receiver<MpvCommand>, tx: mpsc::Sender<UiMess
     let mut last_vf: Option<String> = None;
     let mut last_look: Option<String> = None;
     let mut last_crop: Option<String> = None;
+    let mut audio_pair = None;
     let mut last_rotate: Option<i32> = None;
     loop {
         let cmd = if player.is_some() && !pending.is_empty() {
@@ -125,6 +126,8 @@ pub(super) fn mpv_worker(rx: mpsc::Receiver<MpvCommand>, tx: mpsc::Sender<UiMess
                                 log::warn!("[Editor] preview shader not loaded: {e}");
                             }
                         }
+                        #[cfg(target_os = "linux")]
+                        crate::views::video::offer(crate::views::video::Output::Editor, &p);
                         let _ = tx.send(UiMessage::MpvReady(p.clone()));
                         player = Some(p);
                     }
@@ -155,6 +158,14 @@ pub(super) fn mpv_worker(rx: mpsc::Receiver<MpvCommand>, tx: mpsc::Sender<UiMess
         let report_pause =
             matches!(cmd, MpvCommand::Play | MpvCommand::Pause(_) | MpvCommand::Load(_) | MpvCommand::LoadAt { .. });
         let res = (|| -> lag_player::Result<()> {
+            if matches!(cmd, MpvCommand::Load(_) | MpvCommand::LoadAt { .. }) && audio_pair.is_some() {
+                player.command(&["set", "lavfi-complex", ""])?;
+                audio_pair = None;
+            }
+            #[cfg(target_os = "linux")]
+            if matches!(cmd, MpvCommand::Load(_) | MpvCommand::LoadAt { .. }) {
+                crate::views::video::wait(crate::views::video::Output::Editor);
+            }
             match cmd {
                 MpvCommand::InitNative(_) => {}
                 MpvCommand::Load(path) => {
@@ -196,7 +207,7 @@ pub(super) fn mpv_worker(rx: mpsc::Receiver<MpvCommand>, tx: mpsc::Sender<UiMess
                     let want_copy = !vf.is_empty();
                     if want_copy != copy_decode {
                         copy_decode = want_copy;
-                        let _ = player.command(&["set", "hwdec", if want_copy { "d3d11va-copy" } else { "d3d11va" }]);
+                        let _ = player.command(&["set", "hwdec", lag_player::HWDEC[usize::from(want_copy)]]);
                     }
                     // re-setting the same chain restarts the filters (a visible hitch on every play)
                     if last_vf.as_deref() != Some(vf.as_str()) {
@@ -242,10 +253,24 @@ pub(super) fn mpv_worker(rx: mpsc::Receiver<MpvCommand>, tx: mpsc::Sender<UiMess
                 MpvCommand::Brightness(v) => {
                     player.command(&["set", "brightness", &v.to_string()])?;
                 }
-                MpvCommand::Audio(mute, stream_index, volume) => {
+                MpvCommand::Audio(mute, stream_index, volume, pair) => {
+                    if pair != audio_pair {
+                        player.set_mute(true)?;
+                        let graph = if let Some([a, b]) = pair {
+                            let tracks = player.audio_tracks();
+                            let (Some(a), Some(b)) = (tracks.get(a), tracks.get(b)) else { return Ok(()) };
+                            format!("[aid{}][aid{}]amix=inputs=2:normalize=0[ao]", a.id, b.id)
+                        } else {
+                            String::new()
+                        };
+                        player.command(&["set", "lavfi-complex", &graph])?;
+                        audio_pair = pair;
+                    }
                     player.set_mute(mute)?;
                     if !mute {
-                        let _ = player.select_audio_track(stream_index);
+                        if pair.is_none() {
+                            let _ = player.select_audio_track(stream_index);
+                        }
                         player.set_volume(volume as f64)?;
                     }
                 }
@@ -306,6 +331,7 @@ pub(super) fn spawn_probe_and_thumbs(
             }
         }
 
+        let hdr = ffmpeg::is_hdr(&clip_path);
         const COUNT: usize = 10;
         for i in 0..COUNT {
             if cancel.load(Ordering::Acquire) {
@@ -321,7 +347,7 @@ pub(super) fn spawn_probe_and_thumbs(
                 "-frames:v".to_string(),
                 "1".to_string(),
                 "-vf".to_string(),
-                "scale=160:-2".to_string(),
+                ffmpeg::still_filter("scale=160:-2", hdr),
                 "-y".to_string(),
                 out_png.to_string_lossy().into_owned(),
             ];
@@ -346,7 +372,7 @@ pub(super) fn spawn_probe_and_thumbs(
             "-frames:v".to_string(),
             "1".to_string(),
             "-vf".to_string(),
-            "scale=128:-2".to_string(),
+            ffmpeg::still_filter("scale=128:-2", hdr),
             "-y".to_string(),
             base_png.to_string_lossy().into_owned(),
         ];

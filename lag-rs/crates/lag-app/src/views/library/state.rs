@@ -417,7 +417,7 @@ impl LibraryState {
     pub(super) fn rebuild_groups(&mut self, ui: &crate::AppWindow) {
         let filtered = filter_clips(&self.clips, self.favorites_only, self.game_filter.as_deref(), &self.search_text);
         let today = Local::now().date_naive();
-        let fmt = Win32DateFormatter;
+        let fmt = AppDateFormatter;
         self.groups = group_clips_by_day(&filtered, today, &fmt);
         let (vrows, total_h) = layout_virtual_rows(&self.groups, self.cols);
         self.virtual_rows = vrows;
@@ -572,6 +572,9 @@ impl LibraryState {
         }
         self.clips.remove(idx);
         self.rebuild_path_index();
+        // the cards on screen are known by the old numbers, and the last of them is past the end now: nothing may
+        // redraw them until the view is built anew
+        self.clip_to_visible_pos.clear();
         true
     }
 

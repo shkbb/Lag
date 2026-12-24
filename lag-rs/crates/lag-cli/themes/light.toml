@@ -1,0 +1,13 @@
+name = "Light"
+
+[colors]
+background = "#F8F4EA"
+text = "#2A2820"
+dim = "#6E6A5A"
+accent = "#A9722E"
+accent2 = "#CDA268"
+line = "#DDD6C2"
+selection = "#F0E8D4"
+recording = "#D83E44"
+success = "#2E8B57"
+warning = "#A86400"

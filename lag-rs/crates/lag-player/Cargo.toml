@@ -8,6 +8,8 @@ license.workspace = true
 lag-ffi = { workspace = true }
 log = { workspace = true }
 glow = "0.16"
+
+[target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

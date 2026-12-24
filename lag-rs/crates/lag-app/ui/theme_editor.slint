@@ -393,6 +393,7 @@ export component ThemeEditorWindow inherits Window {
     in property <[EditorToken]> tokens;
     // the theme has Lag's colour modes (then a colour changes in the chosen one only, unless all-modes)
     in property <bool> has-modes;
+    in property <bool> has-winter;
     in property <string> palette-mode: "dark";
     in property <bool> all-modes;
     in-out property <string> token-filter;
@@ -609,7 +610,7 @@ export component ThemeEditorWindow inherits Window {
                             spacing: 4px;
                             RChipButton { text: Tr.t("Theme_Dark", Tr.rev); active: root.palette-mode == "dark"; clicked => { root.palette-mode-changed("dark"); } }
                             RChipButton { text: Tr.t("Theme_Light", Tr.rev); active: root.palette-mode == "light"; clicked => { root.palette-mode-changed("light"); } }
-                            RChipButton { text: Tr.t("Theme_Neon", Tr.rev); active: root.palette-mode == "neon"; clicked => { root.palette-mode-changed("neon"); } }
+                            if root.has-winter: RChipButton { text: Tr.t("Theme_Winter", Tr.rev); active: root.palette-mode == "winter"; clicked => { root.palette-mode-changed("winter"); } }
                             Rectangle { horizontal-stretch: 1; }
                         }
                         if root.has-modes: HorizontalLayout {
@@ -626,13 +627,6 @@ export component ThemeEditorWindow inherits Window {
                                 wrap: word-wrap;
                                 vertical-alignment: center;
                             }
-                        }
-                        // GTA VI's main buttons are the sunset gradient, not the accent (QA 2026-11-22)
-                        if root.has-modes && root.palette-mode == "neon": Text {
-                            text: Tr.t("ThemeEditor_CtaHint", Tr.rev);
-                            color: Theme.text-faint;
-                            font-size: 11.5px;
-                            wrap: word-wrap;
                         }
                         if root.tokens.length > 0 || root.token-filter != "": LagTextInput {
                             text <=> root.token-filter;

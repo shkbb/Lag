@@ -1,0 +1,15 @@
+// The slow blinking of the "recording" marks, which goes on for as long as Lag records. A binding on
+// animation-tick() redraws the whole window with every refresh of the screen (120 a second on a laptop: a quarter
+// of its graphics card for one dot). The clock moves 20 times a second, which looks the same at a period of a second
+// and more, and all marks share it: a timer in each would draw the window once more for every mark.
+export global BlinkClock {
+    out property <duration> interval: 50ms;
+    out property <duration> now;
+    // the window that shows the marks calls it with its own Timer
+    // 138.6 s holds a whole number of 1100, 1400 and 1800 ms: nothing jumps when the clock starts again
+    public function tick() { root.now = root.now >= 138550ms ? 0ms : root.now + 50ms; }
+    // opacity between `low` and 1
+    public pure function level(period: duration, low: float) -> float {
+        return low + (1 - low) * (0.5 + 0.5 * cos(360deg * mod(root.now / period, 1)));
+    }
+}

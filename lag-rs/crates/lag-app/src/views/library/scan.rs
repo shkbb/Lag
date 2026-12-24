@@ -1,11 +1,11 @@
 //! Phase 1 of loading the library: enumerate the folder, sidecars, memory-cached thumbnails.
 
 use super::clip::*;
+use crate::system;
 use chrono::{Local, NaiveDateTime};
 use lag_core::metadata::ClipMetadataStore;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::collections::{HashMap, VecDeque};
-use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -25,7 +25,7 @@ impl ThumbnailMemCache {
         if !meta.is_file() {
             return None;
         }
-        let ticks = meta.last_write_time() as i64 + DOTNET_WINDOWS_FILETIME_TICKS_OFFSET;
+        let ticks = system::written_at(&meta) as i64 + DOTNET_WINDOWS_FILETIME_TICKS_OFFSET;
         Some(format!("{}|{ticks}", thumb_path.to_string_lossy()))
     }
 
@@ -125,10 +125,10 @@ pub fn scan_library_phase1(
         if !meta.is_file() {
             continue;
         }
-        let creation_ft = meta.creation_time();
-        let created_local =
-            meta.created().map(|st| chrono::DateTime::<Local>::from(st).naive_local()).unwrap_or_default();
-        let last_write_ticks = meta.last_write_time() as i64 + DOTNET_WINDOWS_FILETIME_TICKS_OFFSET;
+        let recorded = system::recorded_at(&meta);
+        let creation_ft = system::file_time(recorded);
+        let created_local = chrono::DateTime::<Local>::from(recorded).naive_local();
+        let last_write_ticks = system::written_at(&meta) as i64 + DOTNET_WINDOWS_FILETIME_TICKS_OFFSET;
         files.push(ScannedFile { path, rank, creation_ft, created_local, last_write_ticks, len: meta.len() as i64 });
     }
 
@@ -170,7 +170,7 @@ pub fn scan_library_phase1(
         } else {
             // A replaced video invalidates its older JPEG even if the JPEG's key is cached.
             std::fs::metadata(&thumb_path).ok().filter(|m| m.is_file()).and_then(|m| {
-                let ticks = m.last_write_time() as i64 + DOTNET_WINDOWS_FILETIME_TICKS_OFFSET;
+                let ticks = system::written_at(&m) as i64 + DOTNET_WINDOWS_FILETIME_TICKS_OFFSET;
                 (ticks >= f.last_write_ticks).then(|| format!("{thumb_path}|{ticks}"))
             })
         };

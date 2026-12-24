@@ -61,7 +61,7 @@ impl PlayerPage {
                 let Some(ui) = weak.upgrade() else { return };
                 if let Ok(h) = host.try_borrow() {
                     if let Some(h) = h.as_ref() {
-                        sync_overlay_from_vm(&ui, &h.overlay, &session.borrow());
+                        sync_controls(&ui, &h.controls(&ui));
                         let ready = session.borrow().video_ready;
                         h.sync(&ui, logical_rect.get(), fs_transition.get(), ready);
                     }
@@ -83,14 +83,12 @@ impl PlayerPage {
                 if host.borrow().is_some() {
                     return;
                 }
-                let Some(main_hwnd) = nofocus::hwnd(ui.window()) else {
-                    return;
-                };
-                match NativeHost::new(&ui, main_hwnd, &ctx) {
-                    Ok(h) => {
-                        let wid = h.surface.wid();
+                match NativeHost::new(&ui, &ctx) {
+                    Ok(None) => {}
+                    Ok(Some(h)) => {
+                        let wid = h.wid();
                         let pinned_flag = overlay_pinned.clone();
-                        h.overlay.global::<PlayerOverlayVM>().on_pinned_changed(move |p| {
+                        h.controls(&ui).on_pinned_changed(move |p| {
                             pinned_flag.set(p);
                         });
                         *host.borrow_mut() = Some(h);
@@ -100,18 +98,20 @@ impl PlayerPage {
                         // slow-motion blending switch in the speed menu (persisted)
                         {
                             let on = ctx.settings().slowmo_interpolation;
-                            h_ref_smooth(&host, on);
                             let _ = commands.send(Command::Smooth(on));
                             let tx = commands.clone();
-                            let ctx_w = Rc::downgrade(&ctx);
-                            let host_w = Rc::downgrade(&host);
+                            let (ctx_w, host_w, ui_w) = (Rc::downgrade(&ctx), Rc::downgrade(&host), ui.as_weak());
                             if let Some(h) = host.borrow().as_ref() {
-                                h.overlay.global::<PlayerOverlayVM>().on_smooth_slowmo_changed(move |v| {
+                                let ovm = h.controls(&ui);
+                                ovm.set_smooth_slowmo(on);
+                                ovm.on_smooth_slowmo_changed(move |v| {
                                     if let Some(ctx) = ctx_w.upgrade() {
                                         ctx.update_settings(|s| s.slowmo_interpolation = v);
                                     }
-                                    if let Some(host) = host_w.upgrade() {
-                                        h_ref_smooth(&host, v);
+                                    if let (Some(host), Some(ui)) = (host_w.upgrade(), ui_w.upgrade()) {
+                                        if let Some(h) = host.borrow().as_ref() {
+                                            h.controls(&ui).set_smooth_slowmo(v);
+                                        }
                                     }
                                     let _ = tx.send(Command::Smooth(v));
                                 });
@@ -158,7 +158,7 @@ impl PlayerPage {
                 vm.set_image(slint::Image::default());
 
                 if let Some(h) = host.borrow().as_ref() {
-                    let ovm = h.overlay.global::<PlayerOverlayVM>();
+                    let ovm = h.controls(&ui);
                     ovm.set_position(0.0);
                     ovm.set_dragging(false);
                 }

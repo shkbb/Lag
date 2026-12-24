@@ -13,7 +13,13 @@ fn main() {
     std::fs::write(out.join("theme_api.md"), build_twin::api_reference(std::path::Path::new("ui"))).expect("theme_api.md");
     println!("cargo:rerun-if-changed=build_twin.rs");
     println!("cargo:rerun-if-changed=ui");
-    embed_exe_icon();
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        embed_exe_icon();
+    } else {
+        // the package keeps Lag's own FFmpeg in lib next to the program. The old kind of tag: with the new one
+        // FFmpeg's libraries would not find each other there
+        println!("cargo:rustc-link-arg-bins=-Wl,--disable-new-dtags,-rpath,$ORIGIN/lib");
+    }
 }
 
 /// Lag.exe's own icon (Explorer, shortcuts, the taskbar before the window sets its themed one) = C#'s
@@ -34,9 +40,9 @@ fn embed_exe_icon() {
     // canonicalize() gives a verbatim path (\\?\E:\...): windres wants a plain one with forward slashes
     let plain = |p: &std::path::Path| p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
     let mut script = format!("1 ICON \"{}\"\n", plain(&ico));
-    // 2 = light, 3 = GTA VI: the app points its shortcuts at these when the theme changes, so the taskbar button
+    // 2 = light, 4 = winter (3 was GTA VI): the app points its shortcuts at these when the theme changes, so the taskbar button
     // follows the theme (src/shell/shortcut_icon.rs)
-    for (id, name) in [(2, "icon-light.ico"), (3, "icon-gta.ico")] {
+    for (id, name) in [(2, "icon-light.ico"), (4, "icon-winter.ico")] {
         let themed = manifest.join("assets").join(name);
         println!("cargo:rerun-if-changed={}", themed.display());
         match themed.canonicalize() {

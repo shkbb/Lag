@@ -8,11 +8,13 @@ Read with `docs/AGENTS.md`. Specs per area: `docs/spec/*.md`.
 | lag-ffi | raw FFmpeg/mpv bindings, `media::{EncodedPacket, StreamSpec}`, runtime DLL copying |
 | lag-core | settings.json, clip metadata, i18n (17 langs), FileLog, presets, hardware info |
 | lag-audio | WASAPI/process loopback, AAC tracks, noise gate, RNNoise, engine clock |
-| lag-capture | the replay engine: WGC, NV12, encoder, rings, mux, carry-over, stalls, detect, overlay |
+| lag-capture | the replay engine: WGC, several screens, HDR, NV12 (`shade.rs`), encoder, crossing between cards, rings, mux, carry-over, stalls, detect, overlay |
 | lag-player | libmpv player rendering into an OpenGL texture shown by Slint |
 | lag-cloud | cloud storage model (docs/spec/cloud.md): clip ids, folder layout, cloud index + merge, presence, settings, transfer queue, limits. Pure: no Win32, no network |
 | lag-cloud-drive | Google Drive provider: OAuth (PKCE + loopback), DPAPI token store, Drive REST v3 over WinHTTP; client id from the gitignored lag-rs/cloud-secrets.env at build time |
-| lag-app | the exe `Lag.exe`: Slint UI, view models, tray, hotkeys, toasts, HUD, updater |
+| lag-service | what the window and the terminal have in common, with no window of its own: recorder, hotkeys, library, clouds, ffmpeg jobs, sounds, statistics and telemetry, commands from outside (`remote.rs`). Background threads reach the main one through `on_main` |
+| lag-app | the exe `Lag.exe`: Slint UI, view models, tray, toasts, HUD, updater |
+| lag-cli | the exe `lag-cli`: Lag in the terminal. `session.rs` is the recording, `view.rs` draws a `Model` (pure, tested), `app.rs` has the keys, `commands.rs` the command line, `theme.rs` the themes (docs/themes/CLI.md) |
 
 ## Threads
 - **UI thread** = Slint event loop (winit). Owns every Slint component and every view model.
@@ -21,7 +23,7 @@ Read with `docs/AGENTS.md`. Specs per area: `docs/spec/*.md`.
   `slint::invoke_from_event_loop` / `Weak::upgrade_in_event_loop`. View models live on the UI thread only
   (`Rc<RefCell<..>>`), so they never need locks.
 - **Engine**: `lag_capture::engine::ReplayEngine` runs its own threads (lock timer, WGC callbacks, audio
-  pump). The app talks to it through `RecorderService` (lag-app/src/services/recorder.rs), which calls the
+  pump). The app talks to it through `RecorderService` (lag-service/src/recorder.rs), which calls the
   engine off the UI thread and forwards engine events (target changed, replay saved) to the UI.
 
 ## UI structure

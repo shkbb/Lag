@@ -1,25 +1,43 @@
 //! Audio subsystem port of Services/VfrCapture/{WasapiAudioSource,ProcessLoopbackCapture,
 //! AacAudioEncoder,NoiseGate,MicDenoiser}.cs and Services/Audio*.cs.
 pub mod aac;
+#[cfg(target_os = "linux")]
+mod blend;
 pub mod clock;
 pub mod denoiser;
 pub mod devices;
+mod health;
 pub mod monitor;
 pub mod noise_gate;
+mod options;
 mod pcm;
+#[cfg(windows)]
 pub mod playback_probe;
+#[cfg(target_os = "linux")]
+mod pulse;
+mod router;
 pub mod sessions;
 pub mod source;
+mod stream;
 pub mod tracks;
+#[cfg(windows)]
 pub mod wasapi;
+#[cfg(target_os = "linux")]
+mod wav;
 pub use aac::AacAudioEncoder;
 pub use denoiser::MicDenoiser;
+pub use health::take_game_audio_warning;
 pub use lag_ffi::media::{EncodedPacket, StreamSpec};
 pub use noise_gate::NoiseGate;
+pub use options::AudioSourceOptions;
 pub use pcm::PcmFormat;
-pub use source::{AudioControls, AudioSourceOptions, WasapiAudioSource};
+pub use source::{AudioControls, AudioSource};
+pub use stream::ProcessLoopbackMode;
 pub use tracks::AudioTracks;
-pub use wasapi::{ProcessLoopbackCapture, ProcessLoopbackMode};
+#[cfg(windows)]
+pub use wasapi::ProcessLoopbackCapture;
+#[cfg(target_os = "linux")]
+pub use wav::play_wav;
 #[derive(Debug, Clone)]
 pub struct AudioError(pub String);
 impl std::fmt::Display for AudioError {
@@ -28,6 +46,7 @@ impl std::fmt::Display for AudioError {
     }
 }
 impl std::error::Error for AudioError {}
+#[cfg(windows)]
 impl From<windows_core::Error> for AudioError {
     fn from(e: windows_core::Error) -> Self {
         Self(e.to_string())

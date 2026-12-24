@@ -10,6 +10,7 @@ pub mod metadata;
 pub(crate) mod netjson;
 pub mod presets;
 pub mod recorder_options;
+pub mod screens;
 pub mod settings;
 
 #[cfg(test)]

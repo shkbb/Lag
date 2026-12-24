@@ -4,6 +4,7 @@ import { Theme } from "theme/tokens.slint";
 import { Icons, MaterialIcon, LagLogoMark } from "theme/icons.slint";
 import { TbarAccentButton, TbarButton, WindowCtlButton, RailItemButton } from "components/buttons.slint";
 import { StatusPill, CaptureFlyoutCard } from "components/cards.slint";
+import { BlinkClock } from "components/blink.slint";
 import { BufferProgressBar } from "components/meters_and_bars.slint";
 import { Tr, MainVM, Page, WindowMetrics } from "globals.slint";
 import { AutoScroll } from "components/scrollbar.slint";
@@ -18,9 +19,10 @@ import { EditorOverlayWindow, EditorOverlayVM } from "editor_overlay.slint";
 import { SplashWindow } from "splash.slint";
 import { TrayMenuWindow } from "tray_menu.slint";
 import { StatsHud } from "hud.slint";
+import { GameStripWindow } from "game_strip.slint";
 import { ThemeErrorWindow } from "theme_error.slint";
 import { ThemeEditorWindow, EditorRect, EditorProp, EditorCrumb, EditorToken } from "theme_editor.slint";
-export { AutoScroll, Tr, MainVM, Page, SettingsVM, LibraryVM, PlayerVM, EditorVM, ToastWindow, PlayerOverlayWindow, PlayerOverlayVM, EditorOverlayWindow, EditorOverlayVM, SplashWindow, TrayMenuWindow, StatsHud, ThemeErrorWindow, ThemeEditorWindow, EditorRect, EditorProp, EditorCrumb, EditorToken }
+export { AutoScroll, Tr, MainVM, Page, SettingsVM, LibraryVM, PlayerVM, EditorVM, ToastWindow, PlayerOverlayWindow, PlayerOverlayVM, EditorOverlayWindow, EditorOverlayVM, SplashWindow, TrayMenuWindow, StatsHud, GameStripWindow, ThemeErrorWindow, ThemeEditorWindow, EditorRect, EditorProp, EditorCrumb, EditorToken }
 
 component PageLayer inherits Rectangle {
     in property <bool> active;
@@ -37,7 +39,8 @@ export component AppWindow inherits Window {
     // read by the tray: tray + window icons follow the theme (incl. "system"); the window icon is set natively
     // (shell/tray.rs apply_window_icon) from the .ico's own small/big drawings
     out property <bool> is-dark-theme: Theme.is-dark;
-    out property <bool> is-gta-theme: Theme.is-neon;
+    // `Theme.mode`, not `is-winter`: a theme made for an older Lag brings its own tokens.slint
+    out property <bool> is-winter-theme: Theme.mode == "winter";
     preferred-width: 1360px;
     preferred-height: 840px;
     min-width: 1080px;
@@ -50,6 +53,7 @@ export component AppWindow inherits Window {
     changed width => { WindowMetrics.width = self.width; }
     changed height => { WindowMetrics.height = self.height; }
     changed theme-mode => { Theme.mode = root.theme-mode; }
+    Timer { interval: BlinkClock.interval; running: MainVM.is-recording || MainVM.has-capture-target; triggered => { BlinkClock.tick(); } }
     private property <length> bar-height: MainVM.is-fullscreen ? 0px : 58px;
     private property <length> rail-width: MainVM.is-fullscreen ? 0px : 78px;
 
@@ -128,18 +132,17 @@ export component AppWindow inherits Window {
             x: 0px; width: parent.width;
             y: root.bar-height; height: root.height - root.bar-height;
             background: Theme.surface-app;
-            // Neon theme backdrop (owner's pick, 2026-11-18: the palm-sunset picture, theme/neon-backdrop.jpg - one
-            // file, swap it to change the picture), under the side rail AND the pages, so there is no seam at the
-            // rail. A veil keeps text readable: dense at the top (titles, rows), thinner at the bottom (palms).
-            if Theme.is-neon && !MainVM.is-fullscreen: Image {
+            // Winter: a picture (tools/make_winter_backdrop.py) under the side rail AND the pages, so there is no seam at
+            // the rail. A veil keeps text readable: dense at the top (titles, rows), thinner at the bottom.
+            if Theme.mode == "winter" && !MainVM.is-fullscreen: Image {
                 width: parent.width; height: parent.height;
-                source: @image-url("theme/neon-backdrop.jpg");
+                source: @image-url("theme/winter-backdrop.jpg");
                 image-fit: cover;
                 vertical-alignment: bottom;
             }
-            if Theme.is-neon && !MainVM.is-fullscreen: Rectangle {
+            if Theme.mode == "winter" && !MainVM.is-fullscreen: Rectangle {
                 width: parent.width; height: parent.height;
-                background: @linear-gradient(180deg, #120B1EF2 0%, #120B1ED9 45%, #120B1EB3 100%);
+                background: @linear-gradient(180deg, #0A1521EB 0%, #0A1521B8 100%);
             }
             Rectangle {
                 x: 0px; y: 0px; height: parent.height;
@@ -156,7 +159,7 @@ export component AppWindow inherits Window {
                         visible: MainVM.has-capture-target;
                         MaterialIcon { x: (parent.width - self.width)/2; y: 12px;
                             source: MainVM.capture-target-is-game ? Icons.controller : Icons.monitor; size: 20px; tint: Theme.accent;
-                            opacity: MainVM.has-capture-target ? 0.4 + 0.6 * (0.5 + 0.5 * cos(360deg * mod(animation-tick()/Theme.dur-capture-pulse,1))) : 1;
+                            opacity: MainVM.has-capture-target ? BlinkClock.level(Theme.dur-capture-pulse, 0.4) : 1;
                         }
                         capture-hover := TouchArea { mouse-cursor: pointer; }
                     }
@@ -187,6 +190,12 @@ export component AppWindow inherits Window {
     }
     // every dropdown list is drawn here, above all pages (no PopupWindow)
     DropdownLayer { x: 0; y: 0; width: root.width; height: root.height; }
+    // Linux: the fullscreen switch hidden in black (on Windows a window of its own: shell/fade_cover)
+    if PlayerVM.cover > 0: Rectangle {
+        x: 0; y: 0; width: root.width; height: root.height;
+        background: #000000;
+        opacity: PlayerVM.cover;
+    }
     // theme cross-fade (Rust takes the snapshot, switches the theme, then clears `theme-fade-shown`)
     if MainVM.theme-fade-active: Image {
         x: 0; y: 0; width: root.width; height: root.height;

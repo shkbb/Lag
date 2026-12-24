@@ -47,6 +47,7 @@ impl SurfaceVisibility {
             && self.height_px > 0
     }
 
+    #[cfg(any(windows, test))]
     pub(super) fn show_overlay(&self) -> bool {
         self.page_is_player
             && self.window_visible
@@ -76,6 +77,7 @@ pub(super) struct PlayerSessionState {
     pub(super) speed: f64,
     pub(super) audio_track: i32,
     pub(super) audio_track_count: i32,
+    pub(super) discord_track: i32,
     pub(super) error: String,
     pub(super) video_ready: bool,
     /// Stopped (Stop button, page left): the next play must be a fresh load so its events are accepted.
@@ -100,6 +102,7 @@ impl Default for PlayerSessionState {
             speed: 1.0,
             audio_track: 0,
             audio_track_count: 0,
+            discord_track: -1,
             error: String::new(),
             video_ready: false,
             stopped: false,
@@ -129,6 +132,7 @@ impl PlayerSessionState {
         self.speed = 1.0;
         self.audio_track = 0;
         self.audio_track_count = 0;
+        self.discord_track = -1;
         self.error.clear();
         self.video_ready = false;
         self.stopped = false;
@@ -230,6 +234,10 @@ impl PlayerSessionState {
             }
             PlayerEvent::AudioTracks(tracks) => {
                 self.audio_track_count = tracks.len() as i32;
+                self.discord_track = tracks
+                    .iter()
+                    .position(|t| t.title == "Discord")
+                    .map_or(if tracks.len() == 4 { 3 } else { -1 }, |i| i as i32);
                 delta.applied = true;
             }
             PlayerEvent::Error(e) => {

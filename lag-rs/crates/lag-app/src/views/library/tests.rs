@@ -288,10 +288,8 @@ fn quota_cleanup_deletes_oldest_videos_only_and_virtual_layout_rows() {
     // Files written in the same instant share a creation time; make "old" unambiguously older
     // (cleanup orders by CreationTime, like C# LibraryViewModel.cs:300).
     {
-        use std::os::windows::fs::FileTimesExt;
         let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-        let f = std::fs::OpenOptions::new().write(true).open(&old_vid).unwrap();
-        f.set_times(std::fs::FileTimes::new().set_created(hour_ago)).unwrap();
+        crate::system::set_recorded_at(&old_vid, hour_ago).unwrap();
     }
 
     let old_thumb = thumbnail_cache_path(&thumb_dir, &old_vid.to_string_lossy());
@@ -344,4 +342,30 @@ fn quota_cleanup_deletes_oldest_videos_only_and_virtual_layout_rows() {
     assert_eq!(hotkey_parts_from_settings(&s), vec!["Alt", "F10"]);
 
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The last clip of the library is on the screen: its number was past the end once another clip was gone, and Lag
+/// ended with it (2.2.5).
+#[test]
+fn a_clip_is_deleted_while_the_last_one_is_on_the_screen() {
+    let ui = crate::ui_twin::tests::headless_window();
+    let ctx = crate::app_ctx::AppCtx::new(SettingsData::default());
+    ctx.never_save();
+    let mut library = state::LibraryState::new(&ui, ctx);
+    library.meta_store = None;
+    let clip = |n: u32| ClipEntry {
+        file_path: format!("lag-test-not-there/{n}.mp4"),
+        created_date: NaiveDate::from_ymd_opt(2026, 12, 23).unwrap().and_hms_opt(12, 0, n).unwrap(),
+        ..ClipEntry::default()
+    };
+    library.clips = (0..3).map(clip).collect();
+    library.rebuild_path_index();
+    library.rebuild_view(&ui);
+    assert_eq!(library.clip_to_visible_pos.len(), 3);
+    for (gone, left) in [(0, 2), (2, 1), (1, 0)] {
+        assert!(library.delete_clip_by_path(&clip(gone).file_path));
+        library.apply_cloud(&ui);
+        library.rebuild_view(&ui);
+        assert_eq!((library.clips.len(), library.clip_to_visible_pos.len()), (left, left));
+    }
 }

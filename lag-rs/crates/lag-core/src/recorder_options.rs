@@ -18,6 +18,10 @@ pub struct RecorderOptions {
     pub adapter_index: i32,
     pub preferred_encoder: Option<String>,
     pub monitor_id: Option<String>,
+    /// Several screens in one video; None = one screen or window.
+    pub screens: Option<crate::screens::Choice>,
+    /// A screen in HDR mode is recorded in HDR.
+    pub hdr: bool,
     pub library_path: Option<String>,
     pub file_format: String,
     pub microphone_id: Option<String>,
@@ -69,6 +73,8 @@ impl Default for RecorderOptions {
             adapter_index: Default::default(),
             preferred_encoder: Default::default(),
             monitor_id: Default::default(),
+            screens: Default::default(),
+            hdr: true,
             library_path: Default::default(),
             file_format: "mp4".into(),
             microphone_id: Default::default(),

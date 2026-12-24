@@ -268,9 +268,56 @@ pub struct SettingsData {
     #[serde(default)]
     pub system_theme_introduced: bool,
     /// NEW in 2.2: the interface theme (a folder in `%APPDATA%\Lag\themes`, docs/spec/themes.md); None / "lag" =
-    /// Lag's own. `theme` above stays the colour variant of Lag's own theme (dark / light / system / GTA VI).
+    /// Lag's own. `theme` above stays the colour variant of Lag's own theme (dark / light / system / winter).
     #[serde(default)]
     pub ui_theme: Option<String>,
+    /// NEW in 3.0: the strip of tiles over the game (record, replay, screenshot, microphone, headphones): its hotkey,
+    /// and where it was dragged to, as a fraction of the free space of the screen (0 = left / top, 1 = right / bottom).
+    #[serde(default = "d_vcf6")]
+    pub strip_key: Option<String>,
+    #[serde(default = "d_leftalt")]
+    pub strip_modifiers: Option<String>,
+    #[serde(default = "d_05")]
+    pub strip_x: f64,
+    #[serde(default = "d_097")]
+    pub strip_y: f64,
+    /// The strip is off until it is switched on (owner, 2026-12-22); `strip_dim` = the rest of the screen darkens.
+    #[serde(default)]
+    pub strip_enabled: bool,
+    #[serde(default = "d_true")]
+    pub strip_dim: bool,
+    /// NEW in 3.0 (lag_service::stats): the user's own numbers, only on this PC; and the anonymous telemetry of how many
+    /// people use Lag (owner, 2026-12-23: as private as can be, and with a switch that turns all of it off).
+    #[serde(default = "d_true")]
+    pub usage_statistics: bool,
+    #[serde(default = "d_true")]
+    pub telemetry: bool,
+    /// NEW in 3.0 (`screens`): several screens in one video, and where each of them stands in it.
+    #[serde(default)]
+    pub multi_screen: bool,
+    #[serde(default = "d_desk")]
+    pub screen_layout: Option<String>,
+    #[serde(default)]
+    pub screen_places: Option<Vec<crate::screens::Place>>,
+    #[serde(default)]
+    pub screen_aspect: f64,
+    #[serde(default)]
+    pub screens_left_out: Option<Vec<String>>,
+    /// NEW in 3.0: "auto" = a screen that shows HDR is recorded in HDR; "off" = never (the user's own choice stays).
+    #[serde(default = "d_auto")]
+    pub hdr_mode: Option<String>,
+}
+
+fn d_auto() -> Option<String> {
+    Some("auto".to_owned())
+}
+
+fn d_desk() -> Option<String> {
+    Some("desk".to_owned())
+}
+
+fn d_vcf6() -> Option<String> {
+    Some("VcF6".to_owned())
 }
 
 fn d_game_focus() -> Option<String> {
@@ -288,6 +335,20 @@ pub const RUST_ONLY_KEYS: &[&str] = &[
     "GtaThemeIntroduced",
     "SystemThemeIntroduced",
     "UiTheme",
+    "StripKey",
+    "StripModifiers",
+    "StripX",
+    "StripY",
+    "StripEnabled",
+    "StripDim",
+    "UsageStatistics",
+    "Telemetry",
+    "MultiScreen",
+    "ScreenLayout",
+    "ScreenPlaces",
+    "ScreenAspect",
+    "ScreensLeftOut",
+    "HdrMode",
 ];
 
 impl Default for SettingsData {
@@ -303,10 +364,42 @@ pub fn default_path() -> Option<PathBuf> {
 }
 
 fn dirs_roaming_appdata() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(PathBuf::from)
+    crate::hardware::config_dir()
+}
+
+/// The last day of the winter theme (owner: about 10 January). From the next day it is not offered any more.
+const WINTER_ENDS: (i32, u32, u32) = (2027, 1, 10);
+fn winter_is_over(day: chrono::NaiveDate) -> bool {
+    use chrono::Datelike;
+    (day.year(), day.month(), day.day()) > WINTER_ENDS
+}
+/// The colour themes to choose from, in the settings' order. The same for as long as Lag runs.
+pub fn color_themes() -> &'static [&'static str] {
+    static OVER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    themes_of(*OVER.get_or_init(|| winter_is_over(chrono::Local::now().date_naive())))
+}
+fn themes_of(winter_over: bool) -> &'static [&'static str] {
+    if winter_over {
+        &["light", "dark", "system"]
+    } else {
+        &["light", "dark", "system", "winter"]
+    }
 }
 
 impl SettingsData {
+    /// Whoever had a seasonal theme that is over (GTA VI, later winter) gets "System", the main one. Returns whether it
+    /// changed anything.
+    pub fn retire_themes(&mut self) -> bool {
+        self.keep_theme_of(color_themes())
+    }
+    fn keep_theme_of(&mut self, there_are: &[&str]) -> bool {
+        let over = matches!(self.theme.as_deref(), Some(t @ ("neon" | "winter")) if !there_are.contains(&t));
+        if over {
+            self.theme = Some("system".to_owned());
+        }
+        over
+    }
+
     /// One time only (2.1.2): "System" becomes the theme for new users and for users on GTA VI (which 2.0 switched
     /// everyone to); a user on Dark or Light keeps it. `fresh` = no settings file yet (the defaults say "dark", as in
     /// C#). Returns whether it changed anything.
@@ -321,6 +414,23 @@ impl SettingsData {
             self.theme = Some("system".to_owned());
         }
         true
+    }
+
+    /// Several screens in one video, if that is switched on.
+    /// Whether HDR screens are recorded in HDR: always, unless the user turned it off.
+    pub fn is_hdr_wanted(&self) -> bool {
+        self.hdr_mode.as_deref() != Some("off")
+    }
+    pub fn screen_choice(&self) -> Option<crate::screens::Choice> {
+        self.multi_screen.then(|| self.saved_screen_choice())
+    }
+    pub fn saved_screen_choice(&self) -> crate::screens::Choice {
+        crate::screens::Choice {
+            layout: crate::screens::Layout::from_key(self.screen_layout.as_deref().unwrap_or_default()),
+            places: self.screen_places.clone().unwrap_or_default(),
+            aspect: self.screen_aspect,
+            left_out: self.screens_left_out.clone().unwrap_or_default(),
+        }
     }
 
     /// Parses settings text the way System.Text.Json does (tolerates a UTF-8 BOM).
@@ -411,7 +521,7 @@ mod tests {
         assert!(j.contains("\"KeysY\": 1,\r\n"));
         assert!(j.contains("\"WebcamScale\": 0.19130434782608696,"));
         assert!(j.starts_with("{\r\n  \"BufferSeconds\": 0,\r\n"));
-        assert!(j.ends_with("\"FileFormat\": \"mp4\",\r\n  \"GameFocusMode\": \"game\",\r\n  \"SlowmoInterpolation\": true,\r\n  \"WebcamMode\": 0,\r\n  \"WindowWidth\": 0,\r\n  \"WindowHeight\": 0,\r\n  \"WindowMaximized\": false,\r\n  \"GtaThemeIntroduced\": false,\r\n  \"SystemThemeIntroduced\": false,\r\n  \"UiTheme\": null\r\n}"));
+        assert!(j.ends_with("\"FileFormat\": \"mp4\",\r\n  \"GameFocusMode\": \"game\",\r\n  \"SlowmoInterpolation\": true,\r\n  \"WebcamMode\": 0,\r\n  \"WindowWidth\": 0,\r\n  \"WindowHeight\": 0,\r\n  \"WindowMaximized\": false,\r\n  \"GtaThemeIntroduced\": false,\r\n  \"SystemThemeIntroduced\": false,\r\n  \"UiTheme\": null,\r\n  \"StripKey\": \"VcF6\",\r\n  \"StripModifiers\": \"LeftAlt\",\r\n  \"StripX\": 0.5,\r\n  \"StripY\": 0.97,\r\n  \"StripEnabled\": false,\r\n  \"StripDim\": true,\r\n  \"UsageStatistics\": true,\r\n  \"Telemetry\": true,\r\n  \"MultiScreen\": false,\r\n  \"ScreenLayout\": \"desk\",\r\n  \"ScreenPlaces\": null,\r\n  \"ScreenAspect\": 0,\r\n  \"ScreensLeftOut\": null,\r\n  \"HdrMode\": \"auto\"\r\n}"));
         assert!(j.contains("\"AudioApps\": [],"));
     }
 
@@ -459,10 +569,27 @@ mod tests {
         let mut s = SettingsData::from_json(r#"{"Theme":"dark"}"#).unwrap();
         assert!(s.introduce_system_theme(false));
         assert_eq!(s.theme.as_deref(), Some("dark"));
-        // later picks GTA VI again: it sticks
-        s.theme = Some("neon".to_owned());
+        // a later choice sticks
+        s.theme = Some("light".to_owned());
         let mut again = SettingsData::from_json(&s.to_json()).unwrap();
         assert!(!again.introduce_system_theme(false));
-        assert_eq!(again.theme.as_deref(), Some("neon"));
+        assert_eq!(again.theme.as_deref(), Some("light"));
+    }
+    #[test]
+    fn seasonal_themes_end() {
+        let day = |y, m, d| chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap();
+        assert!(!winter_is_over(day(2026, 12, 23)) && !winter_is_over(day(2027, 1, 10)));
+        assert!(winter_is_over(day(2027, 1, 11)) && winter_is_over(day(2027, 12, 1)));
+        for (theme, winter_over, then) in [
+            ("winter", false, "winter"),
+            ("winter", true, "system"),
+            ("neon", false, "system"),
+            ("neon", true, "system"),
+            ("light", true, "light"),
+        ] {
+            let mut s = SettingsData { theme: Some(theme.into()), ..Default::default() };
+            assert_eq!(s.keep_theme_of(themes_of(winter_over)), theme != then);
+            assert_eq!(s.theme.as_deref(), Some(then));
+        }
     }
 }

@@ -28,7 +28,17 @@ impl EncodedPacket {
     }
 }
 
-#[cfg(windows)]
+/// A clip in HDR10 (10 bits, BT.2020, PQ), and the screen its pictures were made for: how bright it is in nits, and
+/// where its red, green, blue and white lie (CIE x, y).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Hdr10 {
+    pub primaries: [[f32; 2]; 4],
+    pub darkest: f32,
+    pub brightest: f32,
+    /// Of a wholly white picture.
+    pub average: f32,
+}
+
 /// Codec parameters a muxer needs to create one output stream.
 #[derive(Debug, Clone)]
 pub struct StreamSpec {
@@ -39,4 +49,6 @@ pub struct StreamSpec {
     pub sample_rate: i32,
     pub channels: i32,
     pub extra_data: Vec<u8>,
+    /// None: an ordinary picture (and sound).
+    pub hdr: Option<Hdr10>,
 }

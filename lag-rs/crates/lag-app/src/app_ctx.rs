@@ -47,7 +47,11 @@ impl AppCtx {
             edit_clip_listeners: RefCell::default(),
             clips: RefCell::default(),
             clips_listeners: RefCell::default(),
-            cloud: crate::services::cloud::CloudService::load(),
+            cloud: if cfg!(test) {
+                crate::services::cloud::CloudService::none()
+            } else {
+                crate::services::cloud::CloudService::load()
+            },
             persist: Cell::new(true),
         })
     }

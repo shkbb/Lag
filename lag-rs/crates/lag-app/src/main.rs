@@ -2,30 +2,31 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 // The UI comes from .slint files at run time (themes, docs/spec/themes.md): the typed API is the generated twin.
-pub use ui_twin::*;
 pub use ui_twin::TwinComponent as ComponentHandle;
+pub use ui_twin::*;
 
 mod app_ctx;
 mod gpucheck;
 mod media;
-mod stall_probe;
+mod preview;
 mod services;
 mod shell;
 mod snapshot;
-mod preview;
+#[cfg(windows)]
+mod stall_probe;
 mod startup;
+use lag_service::system;
 mod theme_editor;
 mod themes;
 mod ui_twin;
 mod views;
 
 fn main() {
-    // Per-monitor DPI awareness before ANY window or monitor query (C# app.manifest PerMonitorV2):
-    // without it monitors are reported in logical pixels (3440x1440 @125% -> 2752x1152).
-    unsafe {
-        use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
-        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    }
+    lag_service::set_main_thread(|work| {
+        let _ = slint::invoke_from_event_loop(work);
+    });
+    // before ANY window or monitor query
+    system::prepare();
     // The UI is read from ui\*.slint now (themes): compiled before any window exists. Dev modes load it here;
     // the app after the single-instance check (a second launch must not spend ~0.25 s on it).
     let dev_load = || {
@@ -39,6 +40,14 @@ fn main() {
             Err(e) => eprintln!("UI failed to load: {e}"),
         }
     };
+    #[cfg(target_os = "linux")]
+    if let Some(written) = shell::desktop_entry::for_package() {
+        if let Err(e) = written {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+        return;
+    }
     // Theme preview with live reload: `--theme-preview <theme folder>` (its own UI loading, its own window).
     // Theme editor: `--theme-editor <theme folder>`.
     if let Some(dir) = theme_editor::args() {
@@ -64,13 +73,20 @@ fn main() {
     // 1. Log first, so everything below is captured (FileLog.Initialize).
     let _log = startup::init_logging();
     // 2. 1 ms timer resolution (Program.cs:68).
-    startup::raise_timer_resolution();
+    system::raise_timer_resolution();
     // 3. Single instance ("LagAppSingleInstanceMutex"): a second launch exits immediately.
     // after "Restart" (a theme change) the old Lag is still closing: wait for it instead of exiting
-    let Some(_instance) = startup::acquire_single_instance_waiting(std::env::args().any(|a| a == "--after-restart")) else {
+    let Some(_instance) = system::acquire_single_instance_waiting(std::env::args().any(|a| a == "--after-restart"))
+    else {
         log::info!("[Startup] another Lag instance is running \u{2014} exiting.");
+        // Linux: starting Lag again is the way back to a hidden window, there is no tray on some desktops
+        if let Some(command) = lag_service::remote::asked().or(cfg!(target_os = "linux").then_some("show")) {
+            lag_service::remote::send(command);
+        }
         return;
     };
+    #[cfg(target_os = "linux")]
+    shell::desktop_entry::install();
     // 4. Settings + language before any UI string is built.
     let settings = startup::load_settings();
     lag_core::i18n::set_language(settings.language.as_deref().unwrap_or("en"));
@@ -84,7 +100,7 @@ fn main() {
         ),
         Err(e) => {
             log::error!("[Startup] UI failed to load: {e}");
-            startup::fatal_message(&format!("Lag could not load its interface:\n\n{e}"));
+            system::fatal_message(&format!("Lag could not load its interface:\n\n{e}"));
             return;
         }
     }
@@ -112,6 +128,7 @@ fn main() {
         shell::init(&ui, &ctx);
         // the real app only: --snapshot / --gpu-check never reach the network or the user's cloud
         ctx.cloud().go_online();
+        startup::statistics(&ui, &ctx);
         Some((ui, ctx))
     };
 
@@ -123,6 +140,10 @@ fn main() {
         if shell::updater::hand_off(&installer, &mode) {
             return;
         }
+    }
+    #[cfg(target_os = "linux")]
+    if !settings.start_minimized {
+        lag_capture::linux::portal::window_comes();
     }
     let splash = (!settings.start_minimized).then(|| startup::show_splash(&settings)).flatten();
     if let Some(splash) = splash {
@@ -154,6 +175,14 @@ fn main() {
                     if let Some(ui) = weak.upgrade() {
                         if let Err(e) = ui.show() {
                             log::error!("[Startup] main window show failed: {e}");
+                        }
+                        // a window built before it is shown had its first draw while still hidden: on Wayland
+                        // nothing asks for another one, and GNOME showed no window at all (2026-12-23)
+                        #[cfg(target_os = "linux")]
+                        {
+                            // the screen's scale is known by now
+                            shell::window_geometry::apply_size(&ui);
+                            ui.window().request_redraw();
                         }
                         shell::window_geometry::apply_state(&ui);
                     }
@@ -207,7 +236,9 @@ fn main() {
                         splash2.set_show_progress(true);
                         splash2.set_busy(true);
                         splash2.set_text(
-                            lag_core::i18n::format("Splash_UpdateDownloading", &[&v.short(), "0"]).unwrap_or_default().into(),
+                            lag_core::i18n::format("Splash_UpdateDownloading", &[&v.short(), "0"])
+                                .unwrap_or_default()
+                                .into(),
                         );
                         splash2.set_hint(lag_core::i18n::tr("Splash_UpdateSkip").into());
                     }
@@ -216,7 +247,10 @@ fn main() {
                         splash2.set_progress(p.unwrap_or(0.0));
                         let v = version.borrow().clone();
                         let text = match p {
-                            Some(p) => lag_core::i18n::format("Splash_UpdateDownloading", &[&v, &((p * 100.0) as i32).to_string()]),
+                            Some(p) => lag_core::i18n::format(
+                                "Splash_UpdateDownloading",
+                                &[&v, &((p * 100.0) as i32).to_string()],
+                            ),
                             None => lag_core::i18n::format("Splash_UpdateDownloadingPlain", &[&v]),
                         };
                         splash2.set_text(text.unwrap_or_default().into());
@@ -225,7 +259,9 @@ fn main() {
                         splash2.set_busy(true);
                         splash2.set_hint("".into());
                         splash2.set_text(
-                            lag_core::i18n::format("Splash_UpdateInstalling", &[&version.borrow()]).unwrap_or_default().into(),
+                            lag_core::i18n::format("Splash_UpdateInstalling", &[&version.borrow()])
+                                .unwrap_or_default()
+                                .into(),
                         );
                         if shell::updater::hand_off(&installer, &mode) {
                             // LagUpdate.exe takes over the same splash; Lag was never opened, so it just ends
@@ -253,11 +289,12 @@ fn main() {
         // kept until the process ends (it stops itself once Lag is open)
         std::mem::forget(poll);
     } else {
+        let hidden = settings.start_minimized;
         let Some((ui, ctx)) = build(settings) else { return };
         // NOT ui.run(): that ends the event loop as soon as the last window is hidden, and "start minimized"
         // hides the main window into the tray on the first turn -> the app silently exited at startup. The
         // loop must live until an explicit Exit (tray menu / updater: shell::exit -> quit_event_loop).
-        if let Err(e) = ui.show() {
+        if let Err(e) = shell::frame::first_show(&ui, hidden) {
             log::error!("[Startup] main window show failed: {e}");
         }
         shell::window_geometry::apply_state(&ui);
@@ -276,10 +313,7 @@ fn main() {
     shell::shutdown();
     log::info!("[Shutdown] clean exit.");
     drop(_log);
-    unsafe {
-        use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
-        let _ = TerminateProcess(GetCurrentProcess(), 0);
-    }
+    system::end_process();
 }
 
 /// `--ui-check` / `--snapshot`: info+ log lines go to stderr (no log file in these modes).

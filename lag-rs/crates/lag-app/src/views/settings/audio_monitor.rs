@@ -88,7 +88,5 @@ pub(super) fn smooth(current: f32, raw: f32) -> f32 {
     current + (target - current) * if target > current { 0.5 } else { 0.16 }
 }
 pub(super) fn window_active(ui: &AppWindow) -> bool {
-    ui.window().is_visible()
-        && crate::shell::nofocus::hwnd(ui.window())
-            .is_some_and(|hwnd| unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() == hwnd })
+    ui.window().is_visible() && crate::shell::nofocus::is_active(ui.window())
 }

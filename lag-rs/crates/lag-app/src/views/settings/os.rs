@@ -1,39 +1,10 @@
-//! Folder picker, Explorer, the diagnostics zip.
+//! Folder and file pickers, the diagnostics zip.
 
 use super::*;
 use std::path::Path;
 
 pub(super) fn browse_folder(current: &str) -> Option<String> {
-    use windows::{
-        core::PCWSTR,
-        Win32::{System::Com::*, UI::Shell::*},
-    };
-    unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
-        struct Apartment;
-        impl Drop for Apartment {
-            fn drop(&mut self) {
-                unsafe {
-                    CoUninitialize();
-                }
-            }
-        }
-        let _com = Apartment;
-        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        dialog.SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR).ok()?;
-        let title: Vec<u16> = tr("Browse_Title").encode_utf16().chain(Some(0)).collect();
-        let _ = dialog.SetTitle(PCWSTR(title.as_ptr()));
-        let folder: Vec<u16> = current.encode_utf16().chain(Some(0)).collect();
-        if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(folder.as_ptr()), None) {
-            let _ = dialog.SetFolder(&item);
-        }
-        dialog.Show(None).ok()?;
-        let item = dialog.GetResult().ok()?;
-        let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let result = name.to_string().ok();
-        CoTaskMemFree(Some(name.0.cast()));
-        result
-    }
+    crate::system::ask_for_folder(&tr("Browse_Title"), current)
 }
 /// System Open (`save` = None) or Save As (`save` = Some(default file name)) dialog for one theme file: `.lag`
 /// (saving), `.lag` or a `.lagtheme` made before 2.2 (opening). None = cancelled.
@@ -45,57 +16,16 @@ pub(super) fn pick_theme_file(save: Option<&str>) -> Option<String> {
 /// System Open / Save As dialog for one file of the kind `pattern` (`*.png;*.jpg`), named `filter` in the list;
 /// `ext` is added to a saved name without one. None = cancelled. Blocks: call it off the UI thread.
 pub(crate) fn pick_file(save: Option<&str>, filter: &str, pattern: &str, ext: &str) -> Option<String> {
-    use windows::{
-        core::{Interface, PCWSTR},
-        Win32::{System::Com::*, UI::Shell::Common::COMDLG_FILTERSPEC, UI::Shell::*},
-    };
-    unsafe {
-        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().ok()?;
-        struct Apartment;
-        impl Drop for Apartment {
-            fn drop(&mut self) {
-                unsafe { CoUninitialize() };
-            }
-        }
-        let _com = Apartment;
-        let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
-        let (name, pattern) = (wide(filter), wide(pattern));
-        let spec = [COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(pattern.as_ptr()) }];
-        let dialog: IFileDialog = match save {
-            Some(default) => {
-                let d: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-                let file = wide(default);
-                let _ = d.SetFileName(PCWSTR(file.as_ptr()));
-                let ext = wide(ext);
-                let _ = d.SetDefaultExtension(PCWSTR(ext.as_ptr()));
-                d.cast().ok()?
-            }
-            None => {
-                let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-                let _ = d.SetOptions(FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR);
-                d.cast().ok()?
-            }
-        };
-        let _ = dialog.SetFileTypes(&spec);
-        dialog.Show(None).ok()?;
-        let item = dialog.GetResult().ok()?;
-        let path = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let result = path.to_string().ok();
-        CoTaskMemFree(Some(path.0.cast()));
-        result
-    }
+    crate::system::ask_for_file(&crate::system::FileQuestion {
+        title: None,
+        kind: filter,
+        patterns: pattern,
+        save_as: save,
+        extension: ext,
+        owner: 0,
+    })
 }
 
-pub(super) fn open_in_explorer(path: &Path, select: bool) {
-    use std::os::windows::process::CommandExt;
-    let mut command = std::process::Command::new("explorer.exe");
-    if select {
-        command.arg(format!("/select,{}", path.display()));
-    } else {
-        command.arg(path);
-    }
-    let _ = command.creation_flags(0x08000000).spawn();
-}
 /// Minimal ZIP STORE writer: avoids staging/copying logs and streams each file only once.
 /// Records UTF-8 names and CRC32; no new compression dependency is needed by this package.
 pub(super) fn diagnostics_zip(directory: &Path, destination: &Path) -> std::io::Result<()> {
@@ -176,6 +106,6 @@ pub(super) fn export_diagnostics() -> std::io::Result<()> {
     std::fs::create_dir_all(&logs)?;
     let target = parent.join(format!("Lag-diagnostics-{}.zip", chrono::Local::now().format("%Y-%m-%d_%H-%M-%S")));
     diagnostics_zip(&logs, &target)?;
-    open_in_explorer(&target, true);
+    crate::system::show_in_folder(&target);
     Ok(())
 }

@@ -1,0 +1,14 @@
+name = "Terminal"
+
+# "default": the terminal's own colour
+[colors]
+background = "default"
+text = "default"
+dim = "#808890"
+accent = "default"
+accent2 = "default"
+line = "#808890"
+selection = "default"
+recording = "#E5484D"
+success = "#30A46C"
+warning = "#D9822B"

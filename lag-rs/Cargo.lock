@@ -2333,7 +2333,7 @@ dependencies = [
 
 [[package]]
 name = "lag-app"
-version = "2.2.5"
+version = "3.0.0"
 dependencies = [
  "chrono",
  "crossbeam-channel",
@@ -2341,13 +2341,16 @@ dependencies = [
  "i-slint-core",
  "ico",
  "image",
+ "ksni",
  "lag-audio",
  "lag-capture",
  "lag-cloud",
  "lag-cloud-drive",
  "lag-core",
  "lag-player",
+ "lag-service",
  "lag-theme-file",
+ "libc",
  "log",
  "muda 0.21.2",
  "raw-window-handle",
@@ -2358,16 +2361,22 @@ dependencies = [
  "spin_on",
  "toml",
  "tray-icon",
+ "wayland-client",
+ "wayland-protocols",
+ "wayland-protocols-wlr",
  "windows",
+ "x11rb",
+ "zbus",
  "zip",
 ]
 
 [[package]]
 name = "lag-audio"
-version = "2.2.5"
+version = "3.0.0"
 dependencies = [
  "crossbeam-channel",
  "lag-ffi",
+ "libc",
  "log",
  "windows",
  "windows-core",
@@ -2375,21 +2384,48 @@ dependencies = [
 
 [[package]]
 name = "lag-capture"
-version = "2.2.5"
+version = "3.0.0"
 dependencies = [
+ "ab_glyph",
  "lag-audio",
  "lag-core",
  "lag-ffi",
+ "libc",
  "log",
+ "serde",
+ "tiny-skia 0.12.0",
+ "wayland-client",
+ "wayland-protocols",
  "windows",
  "windows-core",
  "windows-future",
  "windows-numerics",
+ "x11rb",
+ "zbus",
+]
+
+[[package]]
+name = "lag-cli"
+version = "3.0.0"
+dependencies = [
+ "chrono",
+ "lag-audio",
+ "lag-capture",
+ "lag-cloud",
+ "lag-core",
+ "lag-ffi",
+ "lag-service",
+ "libc",
+ "log",
+ "serde_json",
+ "toml",
+ "unicode-width",
+ "windows",
 ]
 
 [[package]]
 name = "lag-cloud"
-version = "2.2.5"
+version = "3.0.0"
 dependencies = [
  "chrono",
  "log",
@@ -2400,12 +2436,13 @@ dependencies = [
 
 [[package]]
 name = "lag-cloud-drive"
-version = "2.2.5"
+version = "3.0.0"
 dependencies = [
  "base64",
  "chrono",
  "form_urlencoded",
  "lag-cloud",
+ "libc",
  "log",
  "percent-encoding",
  "roxmltree",
@@ -2416,10 +2453,11 @@ dependencies = [
 
 [[package]]
 name = "lag-core"
-version = "2.2.5"
+version = "3.0.0"
 dependencies = [
  "chrono",
  "crossbeam-channel",
+ "libc",
  "log",
  "md5",
  "roxmltree",
@@ -2430,14 +2468,15 @@ dependencies = [
 
 [[package]]
 name = "lag-ffi"
-version = "2.2.5"
+version = "3.0.0"
 dependencies = [
  "bindgen",
+ "libc",
 ]
 
 [[package]]
 name = "lag-player"
-version = "2.2.5"
+version = "3.0.0"
 dependencies = [
  "glow 0.16.0",
  "lag-ffi",
@@ -2446,8 +2485,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "lag-service"
+version = "3.0.0"
+dependencies = [
+ "chrono",
+ "crossbeam-channel",
+ "image",
+ "lag-audio",
+ "lag-capture",
+ "lag-cloud",
+ "lag-cloud-drive",
+ "lag-core",
+ "libc",
+ "log",
+ "serde",
+ "serde_json",
+ "windows",
+ "zbus",
+]
+
+[[package]]
 name = "lag-theme-file"
-version = "2.2.5"
+version = "3.0.0"
 dependencies = [
  "base64",
  "serde",
@@ -2456,7 +2515,7 @@ dependencies = [
 
 [[package]]
 name = "lag-update"
-version = "2.2.5"
+version = "3.0.0"
 dependencies = [
  "slint",
  "slint-build",

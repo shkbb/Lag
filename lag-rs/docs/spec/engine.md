@@ -298,6 +298,8 @@ CadenceGrid has fps:long; nominal stepUs=fps>0 ? 1_000_000/fps : 0 (reporting on
 
 All divisions signed integer truncation toward zero, not floor; use 64-bit multiplication with the same normal source-range assumptions. Positions derive from fps, not rounded step, preventing accumulating drift at e.g. 165 Hz. Empty slots are left empty; no duplicate frame is made. Nearest-slot quantization can move time by approximately half a period; collisions/backward slots drop. Only capture thread mutates grid except atomic counter drain. CadenceGrid.cs:27–97.
 
+Lag 3.0 differs in one point: a frame whose slot is filled takes the next slot if it came at least a quarter of a step after the filled one's time (`LATE` in cadence.rs). Uneven sources, several screens above all, otherwise lost a picture and left a hole right after it. Displacement: at most three quarters of a period.
+
 ### Audio capture and process loopback
 
 StartAudio skips entirely if AudioEnabled=false and logs video-only. Otherwise create WasapiAudioSource; gamePid is locked PID only for Game. Effective apps mode=AudioModeByTarget ? lockKind==Game : AppsAudioMode. Start source with mic ID, apps tuples, system enable/gain, mono, game PID/gain/enable, selected output ID; then set mic gain, initial mute, gate and suppression. Capture starts before engine callbacks attach and before these post-Start controls apply; early PCM may be lost. Failures log "[VfrReplayEngine] audio capture unavailable — video-only: {message}" and leave video running. VfrReplayEngine.cs:676–696,777–780.

@@ -65,7 +65,7 @@ pub(super) fn bind(ui: &crate::AppWindow, ctx: &Rc<AppCtx>, state: &Rc<RefCell<L
             match id.and_then(|id| c.cloud().web_link(id)) {
                 Some(link) if link.starts_with("http") => {
                     std::thread::spawn(move || {
-                        let _ = lag_cloud_drive::win::open_browser(&link);
+                        let _ = lag_cloud_drive::os::open_browser(&link);
                     });
                 }
                 // a NAS folder: the file in Explorer

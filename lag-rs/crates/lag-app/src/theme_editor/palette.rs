@@ -118,6 +118,7 @@ pub(crate) fn tokens(dir: &Path) -> Vec<Token> {
 pub(crate) fn flag(mode: &str, name: &str) -> Option<bool> {
     match name {
         "is-neon" => Some(mode == "neon"),
+        "is-winter" => Some(mode == "winter"),
         "is-dark" => Some(mode != "light"),
         "is-light" => Some(mode == "light"),
         _ => None,
@@ -311,7 +312,7 @@ mod tests {
         let all = tokens(&build);
         assert!(all.len() > 100, "{}", all.len());
         assert!(all.iter().any(|t| t.global == "Theme" && t.name == "accent" && t.section.contains("Brand Accent")));
-        for mode in ["dark", "light", "neon"] {
+        for mode in ["dark", "light", "winter"] {
             let unknown: Vec<_> = all.iter().filter(|t| active_branch(&t.expr, mode).is_none()).map(|t| &t.name).collect();
             assert!(unknown.is_empty(), "{mode}: {unknown:?}");
         }

@@ -1,8 +1,9 @@
 //! Mirrors Services/AudioMonitor.cs: raw peak meters, gate preview, and optional audible mic preview.
 use crate::{
     aac::Resampler,
+    options::DeviceChoice,
     pcm,
-    wasapi::{Apartment, CaptureStream, Target},
+    stream::{CaptureStream, Target},
     AudioControls, MicDenoiser, NoiseGate, Result,
 };
 use std::{
@@ -13,7 +14,6 @@ use std::{
     },
     thread::JoinHandle,
 };
-use windows::Win32::{Media::Audio::*, System::Com::CLSCTX_ALL};
 type PreviewQueue = Arc<Mutex<VecDeque<[f32; 2]>>>;
 struct Dsp {
     gate: NoiseGate,
@@ -86,7 +86,7 @@ impl AudioMonitor {
         self.stop();
         let start_mic = |id| {
             let state = self.state.clone();
-            CaptureStream::start(Target::Mic(id), move |data, format| {
+            CaptureStream::start(Target::Mic(DeviceChoice::new(id)), move |data, format| {
                 let raw = pcm::peak(data, format);
                 state.mic.fetch_max(raw.to_bits(), Ordering::Relaxed);
                 let mut dsp = state.dsp.lock().unwrap();
@@ -127,7 +127,7 @@ impl AudioMonitor {
             Err(e) => log::warn!("[AudioMonitor] mic meter unavailable: {e}"),
         }
         let state = self.state.clone();
-        match CaptureStream::start(Target::Render(output_id), move |b, f| {
+        match CaptureStream::start(Target::Render(DeviceChoice::new(output_id)), move |b, f| {
             state.output.fetch_max(pcm::peak(b, f).to_bits(), Ordering::Relaxed);
         }) {
             Ok(c) => self.output = Some(c),
@@ -175,63 +175,21 @@ impl Renderer {
         let (stop, rx) = crossbeam_channel::bounded(1);
         let (ready, wait) = crossbeam_channel::bounded(1);
         let worker = std::thread::Builder::new().name("MicPreviewRender".into()).spawn(move || {
-            let run = || -> Result<()> {
-                let _com = Apartment::mta()?;
-                let client: IAudioClient =
-                    unsafe { crate::wasapi::endpoint(&Target::Render(id))?.Activate(CLSCTX_ALL, None)? };
-                let format = WAVEFORMATEX {
-                    wFormatTag: 3,
-                    nChannels: 2,
-                    nSamplesPerSec: 48000,
-                    nAvgBytesPerSec: 384000,
-                    nBlockAlign: 8,
-                    wBitsPerSample: 32,
-                    cbSize: 0,
-                };
-                unsafe {
-                    client.Initialize(
-                        AUDCLNT_SHAREMODE_SHARED,
-                        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
-                        1_000_000,
-                        0,
-                        &format,
-                        None,
-                    )?;
-                }
-                let render: IAudioRenderClient = unsafe { client.GetService()? };
-                let capacity = unsafe { client.GetBufferSize()? };
-                unsafe {
-                    client.Start()?;
-                }
-                let _ = ready.send(Ok(()));
-                let result = (|| -> Result<()> {
-                    loop {
-                        if rx.recv_timeout(std::time::Duration::from_millis(10)).is_ok() {
-                            break;
-                        }
-                        let frames = capacity - unsafe { client.GetCurrentPadding()? };
-                        if frames == 0 {
-                            continue;
-                        }
-                        let p = unsafe { render.GetBuffer(frames)? };
-                        let samples = unsafe { std::slice::from_raw_parts_mut(p.cast::<f32>(), frames as usize * 2) };
-                        let mut q = queue.lock().unwrap();
-                        for frame in samples.as_chunks_mut::<2>().0.iter_mut() {
-                            frame.copy_from_slice(&q.pop_front().unwrap_or([0., 0.]));
-                        }
-                        drop(q);
-                        unsafe {
-                            render.ReleaseBuffer(frames, 0)?;
-                        }
+            let playing = ready.clone();
+            let result = crate::stream::play(
+                id,
+                move || {
+                    let _ = playing.send(Ok(()));
+                },
+                |wait| rx.recv_timeout(wait).is_ok(),
+                |frames| {
+                    let mut q = queue.lock().unwrap();
+                    for frame in frames {
+                        *frame = q.pop_front().unwrap_or([0., 0.]);
                     }
-                    Ok(())
-                })();
-                unsafe {
-                    let _ = client.Stop();
-                }
-                result
-            };
-            if let Err(e) = run() {
+                },
+            );
+            if let Err(e) = result {
                 let _ = ready.try_send(Err(e));
             }
         })?;

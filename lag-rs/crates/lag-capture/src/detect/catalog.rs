@@ -43,6 +43,7 @@ pub(super) const KNOWN: &[(&str, &str)] = &[
     ("hl2", "Half-Life 2"),
     ("portal2", "Portal 2"),
 ];
+#[cfg_attr(target_os = "linux", allow(dead_code))] // windows are not seen there
 pub(super) const ENGINES: &[&str] =
     &["UnrealWindow", "UnityWndClass", "SDL_app", "riotWindowClass", "CryENGINE", "Valve001", "Sledgehammer Oasis"];
 pub(super) const SHELL: &[&str] = &[
@@ -105,12 +106,32 @@ pub(super) const NON_GAME: &[&str] = &[
     "riotclientservices.exe",
 ];
 
+/// Parts of Steam, Wine and the desktop that run around a game.
+const LINUX: &[&str] = &[
+    "fossilize_replay",
+    "gamemoded",
+    "gameoverlayui",
+    "gamescope",
+    "gamescope-wl",
+    "heroic",
+    "lutris",
+    "mangoapp",
+    "prismlauncher",
+    "rundll32.exe",
+    "steamerrorreporter",
+    "uplaywebcore.exe",
+    "upc.exe",
+    "wineboot.exe",
+    "winedbg.exe",
+    "wineserver",
+    "xalia.exe",
+];
+
 /// File name without ".exe" (any case).
 pub(super) fn stem(exe: &str) -> &str {
-    if exe.len() > 4 && exe[exe.len() - 4..].eq_ignore_ascii_case(".exe") {
-        &exe[..exe.len() - 4]
-    } else {
-        exe
+    match exe.len().checked_sub(4) {
+        Some(n) if n > 0 && exe.is_char_boundary(n) && exe[n..].eq_ignore_ascii_case(".exe") => &exe[..n],
+        _ => exe,
     }
 }
 
@@ -120,13 +141,14 @@ pub(super) fn known_name(exe: &str) -> Option<&'static str> {
     KNOWN.iter().find(|(key, _)| key.eq_ignore_ascii_case(stem)).map(|(_, name)| *name)
 }
 
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub(super) fn is_engine_class(class: &str) -> bool {
     ENGINES.iter().any(|c| c.eq_ignore_ascii_case(class))
 }
 
 /// The shell, Lag itself, browsers, chat / media apps and launchers: never recorded as a game.
 pub(super) fn is_excluded(exe: &str) -> bool {
-    SHELL.iter().chain(NON_GAME).any(|s| s.eq_ignore_ascii_case(exe))
+    SHELL.iter().chain(NON_GAME).chain(LINUX).any(|s| stem(s).eq_ignore_ascii_case(stem(exe)))
 }
 
 #[cfg(test)]
@@ -139,7 +161,9 @@ mod tests {
         assert_eq!(known_name("ChatGPT.exe"), None);
         assert_eq!(stem("Game.EXE"), "Game");
         assert_eq!(stem(".exe"), ".exe");
+        assert_eq!((stem("\u{433}\u{440}\u{430}"), stem("a\u{44f}bc")), ("\u{433}\u{440}\u{430}", "a\u{44f}bc"));
         assert!(is_engine_class("unitywndclass") && !is_engine_class("Chrome_WidgetWin_1"));
         assert!(is_excluded("DISCORD.EXE") && is_excluded("lag.exe") && !is_excluded("cs2.exe"));
+        assert!(is_excluded("discord") && is_excluded("steam"), "as they are called on Linux");
     }
 }

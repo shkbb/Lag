@@ -43,6 +43,7 @@ use bind_navigation::*;
 use bind_text::*;
 use bind_timeline::*;
 use model::*;
+#[cfg(windows)]
 pub(crate) use native::overlay_for_checks;
 use runtime::*;
 use worker::*;

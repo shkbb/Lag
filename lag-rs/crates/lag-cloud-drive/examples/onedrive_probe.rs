@@ -4,7 +4,7 @@
 use lag_cloud::{AccountId, ProviderKind};
 use lag_cloud_drive::http::{send_collect, Method, Request};
 use lag_cloud_drive::tokens::TokenStore;
-use lag_cloud_drive::winhttp::WinHttp;
+use lag_cloud_drive::NativeHttp;
 use lag_cloud_drive::{oauth, ClientConfig};
 use serde_json::{json, Value};
 
@@ -16,7 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let store = TokenStore::for_user().ok_or("no LOCALAPPDATA")?;
     let mut tokens = store.load(&account).ok_or("no stored tokens for this account")?;
     let client = ClientConfig::onedrive().ok_or("no ONEDRIVE_CLIENT_ID")?;
-    let http = WinHttp::new()?;
+    let http = NativeHttp::new()?;
     oauth::refresh_for(&oauth::MICROSOFT, &http, &client, &mut tokens)?;
     store.save(&account, &tokens)?;
     let t = tokens.access_token.clone();

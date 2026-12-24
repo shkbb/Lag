@@ -139,7 +139,7 @@ pub enum Trimmed {
 }
 
 pub fn can_concat_direct(a: &StreamSpec, b: &StreamSpec) -> bool {
-    a.codec_id == b.codec_id && a.width == b.width && a.height == b.height && a.extra_data == b.extra_data
+    a.hdr == b.hdr && a.codec_id == b.codec_id && a.width == b.width && a.height == b.height && a.extra_data == b.extra_data
 }
 
 pub fn can_concat_audio(a: &StreamSpec, b: &StreamSpec) -> bool {
@@ -205,11 +205,13 @@ pub fn merge_audio(head: &[OwnedAudioTrack], live: &[OwnedAudioTrack], offset_us
     merged
 }
 
+const FFMPEG: &str = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
+
 fn ffmpeg_exe() -> std::path::PathBuf {
     std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|d| d.join("ffmpeg").join("ffmpeg.exe")))
-        .unwrap_or_else(|| "ffmpeg.exe".into())
+        .and_then(|p| p.parent().map(|d| d.join("ffmpeg").join(FFMPEG)))
+        .unwrap_or_else(|| FFMPEG.into())
 }
 
 /// Re-encodes both halves into one file when they cannot be concatenated directly (different size or
@@ -245,7 +247,7 @@ pub fn transcode_stitch_with(
     let StitchPart { spec: live_spec, video: live_video, audio: live_audio } = live;
     let StitchEncoder { bitrate_kbps, preset, video_encoder } = encoder;
     if !ffmpeg.exists() {
-        log::info!("[Stitch] bundled ffmpeg.exe missing ({}) \u{2014} cannot re-encode.", ffmpeg.display());
+        log::info!("[Stitch] bundled ffmpeg missing ({}) \u{2014} cannot re-encode.", ffmpeg.display());
         return false;
     }
     let tmp_dir = std::env::temp_dir().join(format!("Lag-stitch-{:08x}", rand_u32()));
@@ -271,9 +273,17 @@ pub fn transcode_stitch_with(
             return false;
         }
         let (w, h) = (live_spec.width, live_spec.height);
+        // HDR stays only where both halves have it
+        let hdr = head_spec.hdr.is_some() && live_spec.hdr.is_some();
+        let light = |spec: &StreamSpec| match (spec.hdr.is_some(), hdr) {
+            (true, false) => crate::hdr::TO_SDR.to_string() + ",format=yuv420p",
+            (_, true) => "format=p010le".to_string(),
+            _ => "format=yuv420p".to_string(),
+        };
+        let (first, second) = (light(head_spec), light(live_spec));
         let mut fc = format!(
-            "[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p[v0];\
-             [1:v]scale={w}:{h},setsar=1,format=yuv420p[v1];[v0]"
+            "[0:v]scale={w}:{h}:force_original_aspect_ratio=decrease,{first},pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1[v0];\
+             [1:v]scale={w}:{h},{second},setsar=1[v1];[v0]"
         );
         for i in 0..a_count {
             fc += &format!("[0:a:{i}]");
@@ -313,12 +323,21 @@ pub fn transcode_stitch_with(
             a.push(out_path.to_string());
             a
         };
-        let hw = stitch_encoder_args(video_encoder, live_spec.codec_id, preset);
+        const COLOURS: [&str; 6] =
+            ["-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc"];
+        let mut hw = stitch_encoder_args(video_encoder, live_spec.codec_id, preset);
+        if hdr {
+            hw.extend(COLOURS.map(String::from));
+        }
         if run(ffmpeg, &build(&hw)) {
             return true;
         }
         log::info!("[Stitch] hardware re-encode failed \u{2014} retrying with libx264.");
-        run(ffmpeg, &build(&["-c:v".into(), "libx264".into(), "-preset".into(), "veryfast".into()]))
+        let mut plain: Vec<String> = ["-c:v", "libx264", "-preset", "veryfast"].map(String::from).into();
+        if hdr {
+            plain.extend(COLOURS.map(String::from));
+        }
+        run(ffmpeg, &build(&plain))
     })();
     let _ = std::fs::remove_dir_all(&tmp_dir);
     result
@@ -354,16 +373,15 @@ fn rand_u32() -> u32 {
 }
 
 fn run(exe: &Path, args: &[String]) -> bool {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let t = Instant::now();
-    let out = Command::new(exe)
-        .args(args)
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .output();
+    let mut command = Command::new(exe);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let out = command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).output();
     match out {
         Err(_) => {
             log::info!("[Stitch] failed to start ffmpeg.");
@@ -389,6 +407,7 @@ mod tests {
 
     fn vspec() -> StreamSpec {
         StreamSpec {
+            hdr: None,
             codec_id: ff::AV_CODEC_ID_H264,
             is_video: true,
             width: 4,
@@ -400,6 +419,7 @@ mod tests {
     }
     fn aspec() -> StreamSpec {
         StreamSpec {
+            hdr: None,
             codec_id: ff::AV_CODEC_ID_AAC,
             is_video: false,
             width: 0,

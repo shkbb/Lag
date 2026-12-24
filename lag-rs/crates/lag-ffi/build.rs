@@ -3,8 +3,19 @@
 use std::{env, path::PathBuf};
 
 fn main() {
-    // The generated bindings and packaged libraries target the Windows ABI.
+    // Linux: the system's libmpv, and Lag's own FFmpeg 7.1 (tools/ffmpeg-linux.sh unpacks it).
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+        println!("cargo:rerun-if-env-changed=LAG_FFMPEG_DIR");
+        let ffmpeg = env::var("LAG_FFMPEG_DIR")
+            .expect("set LAG_FFMPEG_DIR to the FFmpeg 7.1 folder: LAG_FFMPEG_DIR=$(bash lag-rs/tools/ffmpeg-linux.sh)");
+        println!("cargo:rustc-link-search=native={ffmpeg}/lib");
+        // by the full name: the system may have another FFmpeg (it came with mpv), and /usr/lib can be searched first
+        for lib in
+            ["avcodec.so.61", "avformat.so.61", "avutil.so.59", "avfilter.so.10", "swresample.so.5", "swscale.so.8"]
+        {
+            println!("cargo:rustc-link-lib=dylib:+verbatim=lib{lib}");
+        }
+        println!("cargo:rustc-link-lib=dylib=mpv");
         return;
     }
     let dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());

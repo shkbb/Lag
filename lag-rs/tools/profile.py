@@ -7,11 +7,9 @@ Each line of profile.txt is one sample of the UI thread (every ~1 ms while scrol
 Prints where the time goes: by area (interpreter, Slint core, renderer, GPU driver, Lag, idle), the functions with
 the most samples of their own, and the functions most often on the stack.
 """
-import collections, os, re, subprocess, sys
+import collections, os, re, shutil, subprocess, sys
 
-ADDR2LINE = os.environ.get("ADDR2LINE") or (
-    r"C:\Users\dound\AppData\Local\Microsoft\WinGet\Packages\BrechtSanders.WinLibs.POSIX.UCRT_Microsoft.Winget.Source_8wekyb3d8bbwe\mingw64\bin\addr2line.exe"
-)
+ADDR2LINE = os.environ.get("ADDR2LINE") or shutil.which("addr2line") or sys.exit("addr2line (MinGW) is not in PATH")
 BASE = 0x140000000
 
 

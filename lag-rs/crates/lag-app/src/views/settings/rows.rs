@@ -47,6 +47,45 @@ pub(super) fn toggle(id: &str, label: &str, desc: &str, checked: bool) -> Settin
     r.description = desc.into();
     r
 }
+/// HDR follows the system's own switch; its description says what comes of it right now.
+pub(super) fn hdr_row(s: &lag_core::settings::SettingsData) -> SettingsRowData {
+    let wanted = s.is_hdr_wanted();
+    let mut r = choice("hdr", "Settings_Hdr", 1, simple_options(&["Option_Auto", "Cli_Off"]), usize::from(!wanted));
+    r.description = if !wanted {
+        "Settings_Hdr_Desc"
+    } else if !lag_capture::hdr::is_on() {
+        "Hdr_SystemOff"
+    } else if s.codec_name.as_deref() == Some("h264") {
+        "Hdr_Codec"
+    } else if lag_capture::hdr::is_refused() {
+        "Hdr_Card"
+    } else {
+        "Hdr_On"
+    }
+    .into();
+    // the desktops of Linux hand over ordinary pictures only
+    r.visible = cfg!(windows);
+    r
+}
+/// The user's own numbers (lag_service::stats). Numbers that are still nothing have no row.
+pub(super) fn stats_rows(s: &lag_core::settings::SettingsData, erase_asked: bool) -> Vec<SettingsRowData> {
+    let mut rows = vec![toggle("usage-statistics", "Stats_Keep", "Stats_Keep_Desc", s.usage_statistics)];
+    let numbers = lag_service::stats::lines(&lag_service::stats::current());
+    let any = !numbers.is_empty();
+    rows.extend(numbers.into_iter().map(|(label, value)| {
+        let mut r = row(label, label, 16);
+        r.display = value.into();
+        r
+    }));
+    if any {
+        let mut erase = row("erase-stats", "Stats_Erase", 21);
+        erase.description = "Stats_Erase_Desc".into();
+        erase.checked = erase_asked;
+        erase.display = tr(if erase_asked { "Stats_Erase_Sure" } else { "Stats_Erase_Button" }).into();
+        rows.push(erase);
+    }
+    rows
+}
 /// PNG bytes (lag_audio icon extractor, 32x32 RGBA) -> slint image.
 pub(super) fn decode_icon(png: &[u8]) -> Option<slint::Image> {
     let img = image::load_from_memory(png).ok()?.to_rgba8();
@@ -64,6 +103,13 @@ pub(super) fn volume(id: &str, label: &str, enabled: bool, value: i32, max: i32)
 }
 pub(super) fn pos<T: PartialEq>(values: &[T], value: &T) -> usize {
     values.iter().position(|v| v == value).unwrap_or(0)
+}
+pub(super) fn hotkey_row(id: &str, label: &str, key: &Option<String>, mods: &Option<String>) -> SettingsRowData {
+    let mut r = row(id, label, 3);
+    let display = hotkey_display(key, mods);
+    r.parts = model(display.split(" + ").map(Into::into).collect());
+    r.display = display.into();
+    r
 }
 pub(super) fn hotkey_display(key: &Option<String>, mods: &Option<String>) -> String {
     let k = text(key);

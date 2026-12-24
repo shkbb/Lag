@@ -4,7 +4,7 @@
 //! silently, starts the updated Lag and stays until Lag is up (its own splash takes over), so the user sees the
 //! whole update instead of Lag silently vanishing (owner, 2026-11-22).
 //!
-//! `LagUpdate.exe --installer <setup.exe> --app <Lag.exe> --wait-pid <pid> [--mode dark|light|system|neon]
+//! `LagUpdate.exe --installer <setup.exe> --app <Lag.exe> --wait-pid <pid> [--mode dark|light|system|winter]
 //!   [--installing <text>] [--starting <text>] [--failed <text>] [--installer-args <args>]`
 //!
 //! When the install fails, the installer's own log is `Lag-Setup-<version>.log` and the reason is in

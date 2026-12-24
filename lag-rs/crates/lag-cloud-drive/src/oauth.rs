@@ -164,11 +164,11 @@ fn b64url(bytes: &[u8]) -> String {
 
 impl Pkce {
     pub fn from_verifier(verifier: String) -> Self {
-        let challenge = b64url(&crate::win::sha256(verifier.as_bytes()));
+        let challenge = b64url(&crate::os::sha256(verifier.as_bytes()));
         Self { verifier, challenge }
     }
     pub fn new() -> Self {
-        Self::from_verifier(b64url(&crate::win::random_bytes::<32>()))
+        Self::from_verifier(b64url(&crate::os::random_bytes::<32>()))
     }
 }
 
@@ -443,7 +443,7 @@ pub fn sign_in_for(
     let (listeners, port) = listen(service)?;
     let redirect_uri = format!("http://{}:{port}", service.host);
     let pkce = Pkce::new();
-    let state = b64url(&crate::win::random_bytes::<16>());
+    let state = b64url(&crate::os::random_bytes::<16>());
     open_browser(&auth_url_for(service, client, &redirect_uri, &pkce, &state)).map_err(net)?;
 
     let started = Instant::now();

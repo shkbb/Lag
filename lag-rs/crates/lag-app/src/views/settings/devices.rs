@@ -7,6 +7,22 @@ use lag_core::{
 };
 use std::path::Path;
 
+/// Mic, output and webcam: an empty id = follow the Windows default device (owner decision 2026-11-16: a saved
+/// device that is not connected falls back to the Windows default, not to the first one).
+fn or_default(devices: Vec<MicrophoneInfo>) -> Vec<MicrophoneInfo> {
+    let first = MicrophoneInfo { id: String::new(), name: tr("Option_DefaultDevice") };
+    std::iter::once(first).chain(devices).collect()
+}
+/// The microphones to choose from, Windows' default first. Asks Windows: not for the UI thread.
+pub(crate) fn microphones() -> Vec<MicrophoneInfo> {
+    or_default(hardware::get_microphones().into_iter().filter(|m| m.id != "default").collect())
+}
+/// The outputs whose sound can be recorded, Windows' default first.
+pub(crate) fn outputs() -> Vec<MicrophoneInfo> {
+    or_default(hardware::get_output_devices())
+}
+
+#[derive(Default)]
 pub(super) struct Hardware {
     pub(super) monitors: Vec<MonitorInfo>,
     pub(super) mics: Vec<MicrophoneInfo>,
@@ -43,19 +59,13 @@ impl Hardware {
         if codecs.len() == 1 {
             codecs.push(("h264".into(), "H.264".into()));
         }
-        let mut outputs = vec![MicrophoneInfo { id: String::new(), name: tr("Option_DefaultDevice") }];
-        outputs.extend(hardware::get_output_devices());
-        // Mic and webcam: an empty id = follow the Windows default device (owner decision 2026-11-16:
-        // a saved device that is not connected falls back to the Windows default, not to the first one).
-        let mut mics = vec![MicrophoneInfo { id: String::new(), name: tr("Option_DefaultDevice") }];
-        mics.extend(hardware::get_microphones().into_iter().filter(|m| m.id != "default"));
         let mut webcams =
             vec![lag_capture::overlay::webcam::DeviceInfo { id: String::new(), name: tr("Option_DefaultDevice") }];
         webcams.extend(lag_capture::overlay::webcam::WebcamCaptureSource::list_devices());
         Self {
             monitors: hardware::get_available_monitors(),
-            mics,
-            outputs,
+            mics: microphones(),
+            outputs: outputs(),
             webcams,
             gpus: hardware::get_gpu_adapters(),
             codecs,

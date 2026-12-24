@@ -590,13 +590,22 @@ export component EditorPreviewStage {
 
                 // Without a native surface (headless checks): the frame image + overlay are drawn here
                 // Video frame image
-                if root.has-clip && !root.native-video: Image {
-                    x: root.vid-x;
-                    y: root.vid-y;
-                    width: max(1px, root.vid-w);
-                    height: max(1px, root.vid-h);
-                    source: root.video-image;
-                    image-fit: fill;
+                if root.has-clip && !root.native-video: shown := Rectangle {
+                    // the whole picture while the frame is edited, else only what the export contains
+                    property <bool> editing: root.crop-tool-active || root.reframe-selected;
+                    x: self.editing ? 0px : root.refr-x;
+                    y: self.editing ? 0px : root.refr-y;
+                    width: self.editing ? stage.width : max(1px, root.refr-w);
+                    height: self.editing ? stage.height : max(1px, root.refr-h);
+                    clip: true;
+                    Image {
+                        x: root.vid-x - shown.x;
+                        y: root.vid-y - shown.y;
+                        width: max(1px, root.vid-w);
+                        height: max(1px, root.vid-h);
+                        source: root.video-image;
+                        image-fit: fill;
+                    }
                 }
 
                 if !root.native-video: EditorStageOverlay {

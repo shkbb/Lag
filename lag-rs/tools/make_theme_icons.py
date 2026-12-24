@@ -4,8 +4,7 @@ thicker strokes than a downscaled 256 px; owner, 2026-11-17).
     python -I tools/make_theme_icons.py
 
 Reads InstantReplay/Assets/icon.ico (dark: near-black tile, cyan mark) and writes
-crates/lag-app/assets/icon-light.ico (cream + bronze) and crates/lag-app/assets/icon-gta.ico (GTA VI theme:
-violet-night tile, mark in a pink -> orange sunset gradient), plus a preview strip next to them.
+crates/lag-app/assets/icon-light.ico (cream + bronze) and icon-winter.ico (night blue, ice), plus a preview strip next to them.
 Every pixel is split into "how much mark" and "how much track" by solving against the dark palette, then
 rebuilt from the theme's palette, so anti-aliased edges keep their shape.
 """
@@ -39,17 +38,17 @@ def recolour(img, bg, line, track):
     return Image.fromarray(np.concatenate([np.clip(new, 0, 255), a], -1).astype(np.uint8), "RGBA")
 
 
-def sunset(h, w):
-    """Diagonal pink (#FF4FA3, top-left) -> orange (#FF8A4C, bottom-right) gradient."""
+def diagonal(h, w, first, last):
+    """A gradient from the top left to the bottom right."""
     y, x = np.mgrid[0:h, 0:w]
     t = ((x / max(1, w - 1)) + (y / max(1, h - 1))) / 2
-    pink, orange = np.array([255, 79, 163.]), np.array([255, 138, 76.])
-    return pink + t[..., None] * (orange - pink)
+    first, last = np.array(first, float), np.array(last, float)
+    return first + t[..., None] * (last - first)
 
 
 THEMES = {
     "icon-light.ico": lambda h, w: (np.array([234, 227, 209.]), np.array([169, 114, 46.]), np.array([214, 203, 178.])),
-    "icon-gta.ico": lambda h, w: (np.array([26, 15, 46.]), sunset(h, w), np.array([58, 33, 86.])),
+    "icon-winter.ico": lambda h, w: (np.array([13, 26, 40.]), diagonal(h, w, (242, 250, 255), (124, 200, 255)), np.array([36, 62, 86.])),
 }
 
 def large_icon(size):

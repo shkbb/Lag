@@ -1,11 +1,12 @@
 //! Mirrors Services/VfrCapture/WasapiAudioSource.cs: endpoint/app mixer and mic DSP ordering.
 use crate::{
+    options::{DeviceChoice, Switch},
     pcm,
-    wasapi::{CaptureStream, Target},
-    MicDenoiser, NoiseGate, PcmFormat, ProcessLoopbackCapture, ProcessLoopbackMode, Result,
+    router::{is_discord, Queue, RouterThread},
+    stream::{CaptureStream, Target},
+    AudioSourceOptions, MicDenoiser, NoiseGate, PcmFormat, Result,
 };
 use std::{
-    collections::{HashSet, VecDeque},
     sync::{
         atomic::{AtomicBool, AtomicU32, Ordering},
         Arc, Mutex,
@@ -13,36 +14,6 @@ use std::{
     thread::JoinHandle,
     time::Duration,
 };
-#[derive(Clone, Debug)]
-pub struct AudioSourceOptions {
-    /// None = default communications mic; Some("") = disabled.
-    pub microphone_id: Option<String>,
-    pub apps_mode: bool,
-    pub apps: Vec<(String, f32)>,
-    pub system_enabled: bool,
-    pub system_volume: f32,
-    pub mic_mono: bool,
-    pub game_pid: u32,
-    pub game_volume: f32,
-    pub game_enabled: bool,
-    pub system_device_id: Option<String>,
-}
-impl Default for AudioSourceOptions {
-    fn default() -> Self {
-        Self {
-            microphone_id: None,
-            apps_mode: false,
-            apps: Vec::new(),
-            system_enabled: true,
-            system_volume: 1.,
-            mic_mono: false,
-            game_pid: 0,
-            game_volume: 1.,
-            game_enabled: true,
-            system_device_id: None,
-        }
-    }
-}
 pub struct AudioControls {
     mic_gain: AtomicU32,
     muted: AtomicBool,
@@ -82,16 +53,21 @@ impl AudioControls {
     }
 }
 pub(crate) type PcmCallback = Arc<dyn Fn(&[u8], PcmFormat) + Send + Sync>;
-pub struct WasapiAudioSource {
+pub(crate) type SplitCallback = Arc<dyn Fn(&[u8], &[u8], &[u8]) + Send + Sync>;
+pub struct AudioSource {
+    /// Game / apps / switching system audio; None = one plain loopback of the whole system for ever.
+    router: Option<RouterThread>,
+    pub(crate) split: bool,
     controls: Arc<AudioControls>,
     game_format: PcmFormat,
     loopback: Option<CaptureStream>,
-    mic: Option<CaptureStream>,
-    apps: Vec<ProcessLoopbackCapture>,
+    mic: Switch<CaptureStream>,
+    microphone: DeviceChoice,
+    system: DeviceChoice,
     mix_stop: Option<crossbeam_channel::Sender<()>>,
     mixer: Option<JoinHandle<()>>,
 }
-impl WasapiAudioSource {
+impl AudioSource {
     /// PCM callbacks execute on audio workers; retain bytes only by copying. Do not acquire video locks.
     pub fn start(
         options: AudioSourceOptions,
@@ -106,80 +82,153 @@ impl WasapiAudioSource {
         game: PcmCallback,
         mic_callback: PcmCallback,
     ) -> Result<Self> {
+        Self::start_split(options, controls, game, mic_callback, None)
+    }
+    pub(crate) fn start_split(
+        options: AudioSourceOptions,
+        controls: Arc<AudioControls>,
+        game: PcmCallback,
+        mic_callback: PcmCallback,
+        split: Option<SplitCallback>,
+    ) -> Result<Self> {
+        let microphone = DeviceChoice::new(options.microphone_id.clone());
         let mut s = Self {
-            controls,
+            router: None,
+            split: false,
+            controls: controls.clone(),
             game_format: PcmFormat::SYSTEM,
             loopback: None,
-            mic: None,
-            apps: Vec::new(),
+            mic: Switch::new(mic_opener(microphone.clone(), options.mic_mono, controls, mic_callback)),
+            microphone,
+            system: DeviceChoice::new(options.system_device_id.clone()),
             mix_stop: None,
             mixer: None,
         };
-        let effective_apps =
-            options.apps_mode && (!options.apps.is_empty() || (options.game_enabled && options.game_pid != 0));
-        if effective_apps {
-            let mut pids = HashSet::new();
-            let mut queues = Vec::new();
-            if options.game_enabled
-                && options.game_pid != 0
-                && s.add_app(options.game_pid, options.game_volume, "game audio", &mut queues)
-            {
-                pids.insert(options.game_pid);
-            }
-            for (exe, volume) in &options.apps {
-                let Some(pid) = crate::sessions::find_process(exe) else {
-                    log::info!("[WasapiAudioSource] app '{exe}' not running — skipped.");
-                    continue;
-                };
-                if pids.contains(&pid) {
-                    log::info!(
-                        "[WasapiAudioSource] app '{exe}' is the captured game (pid={pid}) — skipping duplicate."
-                    );
-                    continue;
+        if options.apps_mode || options.by_target {
+            // Which tracks a clip has is fixed for the session, whatever runs now: Discord may start later.
+            let only_discord = matches!(options.apps.as_slice(), [(exe, _)] if is_discord(exe));
+            let split = split.filter(|_| options.game_enabled && only_discord);
+            s.split = split.is_some();
+            let (router, layout) = RouterThread::start(options.clone(), s.system.clone())?;
+            s.router = Some(router);
+            let (tx, rx) = crossbeam_channel::bounded(1);
+            s.mix_stop = Some(tx);
+            s.mixer = Some(std::thread::Builder::new().name("AudioAppMixer".into()).spawn(move || {
+                let mut mixer = AppMixer::new(layout.queues.len());
+                let mut pace = MixPacer::new(std::time::Instant::now());
+                let mut mixed = Vec::new();
+                let mut stems = [Vec::new(), Vec::new()];
+                let mut bytes = [Vec::new(), Vec::new(), Vec::new()];
+                let timer = crossbeam_channel::tick(Duration::from_millis(10));
+                loop {
+                    crossbeam_channel::select! { recv(rx) -> _ => break, recv(timer) -> _ => {} }
+                    let frames = pace.due(std::time::Instant::now());
+                    if frames == 0 {
+                        continue;
+                    }
+                    mixed.resize(frames * 2, 0f32);
+                    let separate = split.is_some().then_some(Stems { pcm: &mut stems, of: &layout.stems });
+                    mixer.mix_into(&layout.queues, &mut mixed, separate);
+                    to_bytes(&mixed, &mut bytes[0]);
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        if let Some(cb) = &split {
+                            to_bytes(&stems[0], &mut bytes[1]);
+                            to_bytes(&stems[1], &mut bytes[2]);
+                            cb(&bytes[0], &bytes[1], &bytes[2]);
+                        } else {
+                            game(&bytes[0], PcmFormat::SYSTEM);
+                        }
+                    }));
                 }
-                if s.add_app(pid, *volume, &format!("app {exe}"), &mut queues) {
-                    pids.insert(pid);
-                }
-            }
-            if s.apps.is_empty() {
-                log::info!("[WasapiAudioSource] no app captures available — falling back to full-system loopback.");
-                s.start_system(&options, game.clone())?;
-            } else {
-                let (tx, rx) = crossbeam_channel::bounded(1);
-                s.mix_stop = Some(tx);
-                s.mixer = Some(std::thread::Builder::new().name("AudioAppMixer".into()).spawn(move || {
-                    let mut mixer = AppMixer::new(queues.len());
-                    let mut pace = MixPacer::new(std::time::Instant::now());
-                    let mut mixed = Vec::new();
-                    let mut bytes = Vec::new();
-                    let timer = crossbeam_channel::tick(Duration::from_millis(10));
-                    loop { crossbeam_channel::select! { recv(rx) -> _ => break, recv(timer) -> _ => {
-                        let frames = pace.due(std::time::Instant::now());
-                        if frames == 0 { continue; }
-                        mixed.resize(frames * 2, 0f32);
-                        mixer.mix(&queues, &mut mixed);
-                        bytes.resize(mixed.len() * 4, 0u8);
-                        for (b, v) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(&mixed) { b.copy_from_slice(&v.clamp(-1., 1.).to_le_bytes()); }
-                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| game(&bytes, PcmFormat::SYSTEM)));
-                    } } }
-                })?);
-            }
+            })?);
         } else if options.system_enabled {
             s.start_system(&options, game)?;
         } else {
             log::info!("[WasapiAudioSource] system audio disabled (mic-only / silent system).");
         }
-        if options.microphone_id.as_deref() == Some("") {
+        if s.microphone.id().as_deref() == Some("") {
             log::info!("[WasapiAudioSource] mic disabled.");
-            return Ok(s);
+        } else {
+            s.mic.open_now();
         }
-        let controls = s.controls.clone();
-        let mono = options.mic_mono;
+        Ok(s)
+    }
+    fn start_system(&mut self, o: &AudioSourceOptions, game: PcmCallback) -> Result<()> {
+        let gain = o.system_volume.max(0.);
+        let c = CaptureStream::start(Target::Render(self.system.clone()), move |b, f| {
+            if f.is_float && gain != 1. {
+                pcm::gain(b, gain);
+            }
+            game(b, f);
+        })?;
+        self.game_format = c.format;
+        let f = c.format;
+        log::info!(
+            "[WasapiAudioSource] Loopback (full system) on '{}': {}Hz {}ch {}bit {}.",
+            c.name,
+            f.sample_rate,
+            f.channels,
+            f.bits_per_sample,
+            encoding(f)
+        );
+        self.loopback = Some(c);
+        Ok(())
+    }
+    /// The recorded game changed (its new PID, 0 = the desktop): the sound follows. Returns at once.
+    pub fn set_game(&self, pid: u32) {
+        if let Some(r) = &self.router {
+            r.set_game(pid);
+        }
+    }
+    /// Another microphone (None = Windows' default, Some("") = none) and another output whose sound is "everything
+    /// the PC plays": the captures move over, the tracks and the replay so far stay. Returns at once.
+    pub fn set_devices(&self, microphone: Option<String>, system: Option<String>) {
+        self.system.set(system);
+        let on = microphone.as_deref() != Some("");
+        if on {
+            self.microphone.set(microphone);
+        }
+        self.mic.set(on);
+    }
+    pub fn controls(&self) -> Arc<AudioControls> {
+        self.controls.clone()
+    }
+    pub fn game_format(&self) -> PcmFormat {
+        self.game_format
+    }
+    pub fn stop(&mut self) {
+        if let Some(tx) = self.mix_stop.take() {
+            let _ = tx.send(());
+        }
+        if let Some(t) = self.mixer.take() {
+            let _ = t.join();
+        }
+        self.router.take();
+        self.mic.close();
+        self.loopback.take();
+    }
+}
+impl Drop for AudioSource {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+/// Opens the chosen microphone; opened again after it was off, it keeps the format its track began with.
+fn mic_opener(
+    device: DeviceChoice,
+    mono: bool,
+    controls: Arc<AudioControls>,
+    callback: PcmCallback,
+) -> impl Fn() -> Option<CaptureStream> {
+    let keep = Mutex::new(None);
+    move || {
+        let (controls, mic_callback) = (controls.clone(), callback.clone());
         let mut gate = NoiseGate::default();
         let mut last_gain = 1.;
         let mut denoiser = MicDenoiser::default();
         let mut processed = Vec::new();
-        match CaptureStream::start(Target::Mic(options.microphone_id), move |b, mut format| {
+        let mut keep = keep.lock().unwrap();
+        match CaptureStream::start_as(Target::Mic(device.clone()), *keep, move |b, mut format| {
             if b.is_empty() || controls.muted.load(Ordering::Relaxed) {
                 return;
             }
@@ -217,6 +266,7 @@ impl WasapiAudioSource {
         }) {
             Ok(c) => {
                 let f = c.format;
+                *keep = Some(f);
                 log::info!(
                     "[WasapiAudioSource] Mic '{}': {}Hz {}ch {}bit {}.",
                     c.name,
@@ -225,78 +275,13 @@ impl WasapiAudioSource {
                     f.bits_per_sample,
                     encoding(f)
                 );
-                s.mic = Some(c);
-            }
-            Err(e) => log::warn!("[WasapiAudioSource] mic unavailable — game audio only: {e}"),
-        }
-        Ok(s)
-    }
-    fn start_system(&mut self, o: &AudioSourceOptions, game: PcmCallback) -> Result<()> {
-        let gain = o.system_volume.max(0.);
-        let c = CaptureStream::start(Target::Render(o.system_device_id.clone()), move |b, f| {
-            if f.is_float && gain != 1. {
-                pcm::gain(b, gain);
-            }
-            game(b, f);
-        })?;
-        self.game_format = c.format;
-        let f = c.format;
-        log::info!(
-            "[WasapiAudioSource] Loopback (full system) on '{}': {}Hz {}ch {}bit {}.",
-            c.name,
-            f.sample_rate,
-            f.channels,
-            f.bits_per_sample,
-            encoding(f)
-        );
-        self.loopback = Some(c);
-        Ok(())
-    }
-    fn add_app(&mut self, pid: u32, gain: f32, label: &str, queues: &mut Vec<Arc<Mutex<VecDeque<f32>>>>) -> bool {
-        let queue = Arc::new(Mutex::new(VecDeque::with_capacity(96000 + 19200)));
-        let q = queue.clone();
-        match ProcessLoopbackCapture::start(pid, ProcessLoopbackMode::IncludeTree, move |b| {
-            let mut q = q.lock().unwrap();
-            if q.len() > 96000 {
-                return;
-            }
-            for b in b.as_chunks::<4>().0.iter() {
-                q.push_back(f32::from_le_bytes(*b) * gain);
-            }
-        }) {
-            Ok(c) => {
-                self.apps.push(c);
-                queues.push(queue);
-                log::info!("[WasapiAudioSource] {label} capture: pid={pid} gain={gain:.2}.");
-                true
+                Some(c)
             }
             Err(e) => {
-                log::warn!("[WasapiAudioSource] {label} loopback failed: {e}");
-                false
+                log::warn!("[WasapiAudioSource] mic unavailable — game audio only: {e}");
+                None
             }
         }
-    }
-    pub fn controls(&self) -> Arc<AudioControls> {
-        self.controls.clone()
-    }
-    pub fn game_format(&self) -> PcmFormat {
-        self.game_format
-    }
-    pub fn stop(&mut self) {
-        if let Some(tx) = self.mix_stop.take() {
-            let _ = tx.send(());
-        }
-        if let Some(t) = self.mixer.take() {
-            let _ = t.join();
-        }
-        self.apps.clear();
-        self.mic.take();
-        self.loopback.take();
-    }
-}
-impl Drop for WasapiAudioSource {
-    fn drop(&mut self) {
-        self.stop();
     }
 }
 fn encoding(f: PcmFormat) -> &'static str {
@@ -305,6 +290,11 @@ fn encoding(f: PcmFormat) -> &'static str {
     } else {
         "Pcm"
     }
+}
+
+fn to_bytes(samples: &[f32], out: &mut Vec<u8>) {
+    out.clear();
+    out.extend(samples.iter().flat_map(|v| v.clamp(-1., 1.).to_le_bytes()));
 }
 
 /// Per-app loopback mixer (apps mode). Owner, 2026-11-16: "crackling" in saved replays. The old mixer took a
@@ -320,12 +310,27 @@ pub(crate) const MIX_PRIME: usize = 2 * 48 * 30;
 /// Backlog above this (clock drift / stalled consumer) is trimmed back to MIX_PRIME: a rare single skip
 /// instead of ever-growing latency.
 pub(crate) const MIX_HIGH: usize = MIX_PRIME + 2 * 48 * 120;
+/// The mix split into separate tracks: `of[queue]` = the track that queue belongs to.
+pub(crate) struct Stems<'a> {
+    pub pcm: &'a mut [Vec<f32>; 2],
+    pub of: &'a [usize],
+}
 impl AppMixer {
     pub(crate) fn new(sources: usize) -> Self {
         Self { primed: vec![false; sources] }
     }
     /// Fills `out` (interleaved stereo f32) with the sum of all queues.
-    pub(crate) fn mix(&mut self, queues: &[Arc<Mutex<VecDeque<f32>>>], out: &mut [f32]) {
+    #[cfg(test)]
+    fn mix(&mut self, queues: &[Queue], out: &mut [f32]) {
+        self.mix_into(queues, out, None);
+    }
+    fn mix_into(&mut self, queues: &[Queue], out: &mut [f32], mut stems: Option<Stems>) {
+        if let Some(s) = stems.as_mut() {
+            for pcm in s.pcm.iter_mut() {
+                pcm.clear();
+                pcm.resize(out.len(), 0.);
+            }
+        }
         out.fill(0.);
         for (i, q) in queues.iter().enumerate() {
             let mut q = q.lock().unwrap();
@@ -340,8 +345,16 @@ impl AppMixer {
                 q.drain(..drop);
             }
             let take = out.len().min(q.len()) & !1;
-            for (o, v) in out[..take].iter_mut().zip(q.drain(..take)) {
-                *o += v;
+            if let Some(s) = stems.as_mut() {
+                let stem = &mut s.pcm[s.of[i]];
+                for ((o, t), v) in out.iter_mut().zip(stem.iter_mut()).zip(q.drain(..take)) {
+                    *o += v;
+                    *t += v;
+                }
+            } else {
+                for (o, v) in out[..take].iter_mut().zip(q.drain(..take)) {
+                    *o += v;
+                }
             }
             if take < out.len() {
                 self.primed[i] = false; // ran dry: wait for a full jitter buffer again
@@ -372,8 +385,26 @@ impl MixPacer {
 #[cfg(test)]
 mod mixer_tests {
     use super::*;
-    fn queue() -> Arc<Mutex<VecDeque<f32>>> {
-        Arc::new(Mutex::new(VecDeque::new()))
+    fn queue() -> Queue {
+        Queue::default()
+    }
+    #[test]
+    fn stems_match_mix_without_leaking_across_sources_or_reusing_stale_bytes() {
+        let queues = [queue(), queue(), queue()];
+        for (q, v) in queues.iter().zip([0.25, 0.125, 0.5]) {
+            q.lock().unwrap().resize(MIX_PRIME, v);
+        }
+        let mut m = AppMixer::new(3);
+        let mut out = vec![0.; MIX_PRIME];
+        let mut pcm = [vec![], vec![]];
+        m.mix_into(&queues, &mut out, Some(Stems { pcm: &mut pcm, of: &[0, 0, 1] }));
+        assert!(out.iter().all(|v| *v == 0.875));
+        for (stem, expected) in pcm.iter().zip([0.375f32, 0.5]) {
+            assert_eq!(stem.len(), out.len());
+            assert!(stem.iter().all(|v| *v == expected));
+        }
+        m.mix_into(&queues, &mut out, Some(Stems { pcm: &mut pcm, of: &[0, 0, 1] }));
+        assert!(pcm.iter().flatten().all(|v| *v == 0.));
     }
     #[test]
     fn jittery_capture_has_no_holes_after_priming() {

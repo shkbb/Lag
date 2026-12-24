@@ -6,7 +6,7 @@ license.workspace = true
 
 # Google Drive for Lag's cloud storage (docs/spec/cloud.md §9): OAuth sign-in (PKCE + loopback), encrypted
 # token store, the Drive REST v3 provider behind lag_cloud::provider::CloudProvider. HTTP goes through a small
-# trait (http.rs) so the Drive logic is tested without a network; the real transport is WinHTTP.
+# trait (http.rs) so the Drive logic is tested without a network; the real transport is WinHTTP, on Linux the system's libcurl.
 [dependencies]
 lag-cloud = { path = "../lag-cloud" }
 serde = { workspace = true }
@@ -17,6 +17,11 @@ base64 = "0.23"
 percent-encoding = "2.3"
 form_urlencoded = "1.2"
 roxmltree = "0.21"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = [
     "Win32_Foundation", "Win32_Networking_WinHttp", "Win32_Security_Cryptography",
     "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem",

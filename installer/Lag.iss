@@ -42,7 +42,8 @@ VersionInfoVersion={#AppVersion}
 WizardStyle=modern
 SetupIconFile=..\InstantReplay\Assets\icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
-LicenseFile=..\LICENSE
+; the terms (with the telemetry) are agreed to here; the GPL itself is LICENSE in the app folder
+LicenseFile=TERMS.txt
 
 ; Per-user by default (no UAC, like the old installer), but the user may elevate from a
 ; dialog and install for all users (then {autopf} = Program Files).
@@ -74,7 +75,7 @@ OutputDir=Output
 
 [Languages]
 Name: "english";    MessagesFile: "compiler:Default.isl"
-Name: "ukrainian";  MessagesFile: "compiler:Languages\Ukrainian.isl"
+Name: "ukrainian";  MessagesFile: "compiler:Languages\Ukrainian.isl"; LicenseFile: "TERMS.uk.txt"
 Name: "czech";      MessagesFile: "compiler:Languages\Czech.isl"
 Name: "danish";     MessagesFile: "compiler:Languages\Danish.isl"
 Name: "dutch";      MessagesFile: "compiler:Languages\Dutch.isl"

@@ -6,7 +6,7 @@ use lag_core::{
     settings::{AppAudioSetting, SettingsData},
 };
 use slint::VecModel;
-use std::{rc::Rc, time::Instant};
+use std::rc::Rc;
 
 fn hardware() -> Hardware {
     Hardware {
@@ -19,6 +19,7 @@ fn hardware() -> Hardware {
                 height: 1440,
                 is_primary: true,
                 refresh_rate: 144,
+                ..Default::default()
             },
             MonitorInfo {
                 index: 1,
@@ -28,6 +29,9 @@ fn hardware() -> Hardware {
                 height: 1080,
                 is_primary: false,
                 refresh_rate: 60,
+                x: 2560,
+                y: 0,
+                on_desk: (0, 0),
             },
         ],
         mics: vec![
@@ -75,6 +79,23 @@ fn option_lists_match_caps_and_rungs() {
     assert_eq!(presets::BUFFER_RUNGS, &[30, 60, 120, 300, 600, 900]);
     assert_eq!(presets::BITRATE_RUNGS.len(), 11);
     assert_eq!(presets::STORAGE_RUNGS, &[10, 25, 50, 100, 200, 500]);
+}
+#[test]
+fn choices_before_the_hardware_is_known_are_kept() {
+    let mut st = State::new(SettingsData::default(), Rc::new(VecModel::default()));
+    choose(&mut st, "theme", 0);
+    choose(&mut st, "format", 2);
+    assert!(st.settings.is_hdr_wanted());
+    choose(&mut st, "hdr", 1);
+    let kept: SettingsData = serde_json::from_str(&st.settings.to_json()).unwrap();
+    assert!(!kept.is_hdr_wanted(), "turned off by hand: it stays off after a restart");
+    assert_eq!((st.settings.theme.as_deref(), st.settings.file_format.as_deref()), (Some("light"), Some("mkv")));
+    // what comes from a list of devices waits for the list
+    let before = st.settings.clone();
+    for id in ["monitor", "fps", "resolution", "codec", "gpu", "microphone", "output", "webcam"] {
+        choose(&mut st, id, 1);
+    }
+    assert_eq!(st.settings, before);
 }
 #[test]
 fn migration_and_clamping_do_not_need_gui() {
@@ -179,28 +200,64 @@ fn preset_maths_and_matching() {
     }
 }
 fn state_with_hardware(settings: SettingsData) -> State {
-    State {
-        hardware: Some(hardware()),
-        settings,
-        groups: Rc::new(VecModel::default()),
-        tab: 0,
-        custom_fps: false,
-        custom_bitrate: false,
-        acknowledged: false,
-        applying_preset: false,
-        pending: false,
-        capture: String::new(),
-        suppressed_until: Instant::now(),
-        update_status: String::new(),
-        apps: Vec::new(),
-        app_icons: Default::default(),
-        cloud: Default::default(),
-        theme_note: String::new(),
-        theme_note_at: "",
-        theme_note_for: String::new(),
-        theme_new_name: String::new(),
-        theme_delete: None,
-    }
+    let mut st = State::new(settings, Rc::new(VecModel::default()));
+    st.hardware = Some(hardware());
+    st
+}
+/// The layout's editor: what a drag, the buttons and the lists leave in the settings.
+#[test]
+fn the_screens_layout_is_edited() {
+    use lag_core::screens::{arrange, Layout};
+    let mut st = state_with_hardware(SettingsData { multi_screen: true, ..Default::default() });
+    let monitors = hardware().monitors;
+    let screens = lag_core::hardware::screens_of(&monitors);
+    let picture = |s: &SettingsData| arrange(&screens, &s.saved_screen_choice()).unwrap();
+    let hidden = |st: &State, id: &str| {
+        let groups = st.groups();
+        !groups.iter().flat_map(|(_, rows)| rows).find(|r| r.id == id).unwrap().visible
+    };
+    assert!(hidden(&st, "monitor") && !hidden(&st, "screens-stage") && hidden(&st, "screen-aspect"));
+    // the fastest screen's frames, the whole picture's height
+    assert_eq!(super::screens::recorded(&monitors, &st.settings), Some((144, 1440)));
+
+    // a click chooses, only a drag changes
+    st.grab_screen(1);
+    st.drag_screen(0, 0.001, 0.);
+    assert!(st.drop_screen().is_none());
+    assert_eq!(st.settings.saved_screen_choice().layout, Layout::Desk);
+    st.grab_screen(1);
+    st.drag_screen(0, -0.1, 0.2);
+    st.drag_screen(0, -0.2, 0.1);
+    let before = st.settings.clone();
+    let after = st.drop_screen().expect("it was moved");
+    assert_ne!(before, st.settings, "the page is back at what is saved, `save` takes it from there");
+    st.settings = after;
+    let choice = st.settings.saved_screen_choice();
+    assert_eq!((choice.layout, choice.places.len()), (Layout::Custom, 2));
+    let [x, y, ..] = picture(&st.settings).parts[1].area;
+    assert!((x as i32 - (2560 - 896)).abs() < 60 && (y as i32 - 144).abs() < 20, "{x} {y}");
+    assert!(!hidden(&st, "screen-aspect"));
+
+    // another shape of the picture, then the first screen over the second
+    st.choose_screens("screen-aspect", 6);
+    let p = picture(&st.settings);
+    assert!((p.width as f64 / p.height as f64 - 9. / 16.).abs() < 0.01);
+    st.grab_screen(0);
+    st.drop_screen();
+    st.screen_action("screens-front");
+    assert_eq!((picture(&st.settings).parts[1].screen, st.screen_selected), (0, Some(1)));
+    st.screen_action("screens-fill");
+    assert_eq!((picture(&st.settings).parts[0].screen, st.screen_selected), (0, Some(0)));
+
+    // one is left out and comes back; the last one stays
+    st.screen_action("screens-use:1");
+    assert_eq!(picture(&st.settings).parts.len(), 1);
+    st.screen_action("screens-use:0");
+    assert_eq!(picture(&st.settings).parts.len(), 1);
+    st.screen_action("screens-use:1");
+    assert_eq!(picture(&st.settings).parts.len(), 2);
+    st.screen_action("screens-reset");
+    assert_eq!(st.settings.saved_screen_choice(), Default::default());
 }
 #[test]
 fn preset_falls_back_to_selected_monitor_options() {
@@ -263,4 +320,14 @@ fn all_new_strings_and_flags_are_present() {
     }
     assert_eq!(i18n::tr_in("uk", "Settings_GameFocusMode"), "Коли гра не у фокусі");
     assert_eq!(i18n::tr_in("en", "GameFocus_KeepGame"), "Keep recording the game");
+}
+/// A recording moves over to another microphone or output by itself; anything next to it still needs a restart.
+#[test]
+fn another_device_needs_no_restart() {
+    let before = SettingsData::default();
+    let mic = SettingsData { microphone_id: Some("usb".into()), mic_enabled: true, ..before.clone() };
+    let output = SettingsData { system_audio_device_id: Some("hdmi".into()), ..before.clone() };
+    assert!(only_devices(&before, &mic) && only_devices(&before, &output));
+    let louder = SettingsData { mic_volume: before.mic_volume + 10, ..mic };
+    assert!(!only_devices(&before, &louder));
 }

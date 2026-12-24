@@ -4,8 +4,8 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# ONE [dependencies] table (Windows-only app). Packages: APPEND your crate or features inside this table;
-# never add a second [dependencies]/[target.*.dependencies] table (duplicate keys break every cargo command).
+# What both systems need goes here; what only one of them needs goes into its [target] table below (docs/LINUX.md).
+# One table of each kind: duplicate keys break every cargo command.
 [dependencies]
 # Slint's default features minus "accessibility": its AccessKit layer panicked (RefCell BorrowMutError inside
 # accesskit_windows::subclass::wnd_proc) when a window was shown while an accessibility client (ShareX, Narrator,
@@ -15,6 +15,7 @@ slint = { version = "1.18.1", default-features = false, features = [
     "raw-window-handle-06", "unstable-winit-030",
 ] }
 lag-core = { workspace = true }
+lag-service = { path = "../lag-service" }
 lag-capture = { workspace = true }
 lag-audio = { workspace = true }
 lag-cloud = { path = "../lag-cloud" }
@@ -22,22 +23,11 @@ lag-cloud-drive = { path = "../lag-cloud-drive" }
 log = { workspace = true }
 serde_json = { workspace = true }
 crossbeam-channel = { workspace = true }
-windows = { workspace = true, features = [
-    "Win32_Foundation", "Win32_Media", "Win32_Media_Audio", "Win32_System_Threading", "Win32_Security",
-    "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_Globalization", "Win32_UI_Shell",
-    "Win32_System_Com", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation",
-    "Win32_System_Registry", "Win32_System_LibraryLoader", "Win32_UI_HiDpi", "Win32_Graphics_Dwm",
-    "Win32_Networking_WinHttp", "Win32_UI_Input", "Win32_UI_Shell_Common",
-    # stall_probe (--gpu-check): walking the UI thread's stack
-    "Win32_System_Diagnostics_Debug", "Win32_System_Kernel",
-] }
 raw-window-handle = "0.6"
 chrono = "0.4.45"
 # gif / webp: animated pictures of themes (src/media.rs)
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
-# shell-B: GNU-compatible tray, embedded ICO decoding, on-demand HTTP (worker threads only)
-tray-icon = { version = "0.26.1", default-features = false }
-muda = { version = "0.21.2", default-features = false }
+# the tray icon's drawings
 ico = "0.6"
 
 # player: libmpv rendering, GNU-compatible OpenGL bindings.
@@ -59,6 +49,32 @@ toml = "1"
 lag-theme-file = { path = "../lag-theme-file" }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 serde = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation", "Win32_Media", "Win32_Media_Audio", "Win32_System_Threading", "Win32_Security",
+    "Win32_UI_WindowsAndMessaging", "Win32_Storage_FileSystem", "Win32_Globalization", "Win32_UI_Shell",
+    "Win32_System_Com", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_SystemInformation",
+    "Win32_System_Registry", "Win32_System_LibraryLoader", "Win32_UI_HiDpi", "Win32_Graphics_Dwm",
+    "Win32_Networking_WinHttp", "Win32_UI_Input", "Win32_UI_Shell_Common",
+    # stall_probe (--gpu-check): walking the UI thread's stack
+    "Win32_System_Diagnostics_Debug", "Win32_System_Kernel",
+] }
+tray-icon = { version = "0.26.1", default-features = false }
+muda = { version = "0.21.2", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+# the desktop's portals, notifications, file manager
+zbus = { version = "5.14", default-features = false, features = ["async-io", "blocking-api"] }
+# the tray icon (StatusNotifierItem), already part of Slint's own tray support
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+
+# Lag's windows above a game (shell/surface.rs)
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+x11rb = { version = "0.13", features = ["randr", "resource_manager", "shape"] }
 
 [build-dependencies]
 # the UI twin generator (build_twin.rs) reads the .slint types; "internal" = full type info, pinned exactly

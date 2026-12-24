@@ -1,0 +1,164 @@
+# The strip over the game, in memory: every state, three colour themes, the lists of devices, long languages.
+size 1100x470
+lang uk
+strip idle dark
+wait 400
+shot strip-dark-idle
+strip-off
+strip recording dark
+wait 400
+shot strip-dark-recording
+strip-off
+strip muted dark
+wait 400
+shot strip-dark-muted
+strip-off
+strip mics dark
+wait 400
+shot strip-dark-mics
+strip-off
+strip outputs-game dark
+wait 400
+shot strip-dark-outputs-game
+strip-off
+strip idle light
+wait 400
+shot strip-light-idle
+strip-off
+strip recording light
+wait 400
+shot strip-light-recording
+strip-off
+strip muted light
+wait 400
+shot strip-light-muted
+strip-off
+strip mics light
+wait 400
+shot strip-light-mics
+strip-off
+strip outputs-game light
+wait 400
+shot strip-light-outputs-game
+strip-off
+strip idle neon
+wait 400
+shot strip-neon-idle
+strip-off
+strip recording neon
+wait 400
+shot strip-neon-recording
+strip-off
+strip muted neon
+wait 400
+shot strip-neon-muted
+strip-off
+strip mics neon
+wait 400
+shot strip-neon-mics
+strip-off
+strip outputs-game neon
+wait 400
+shot strip-neon-outputs-game
+strip-off
+strip starting dark
+wait 400
+shot strip-dark-starting
+strip-off
+strip saving dark
+wait 400
+shot strip-dark-saving
+strip-off
+strip saved dark
+wait 400
+shot strip-dark-saved
+strip-off
+strip outputs dark
+wait 400
+shot strip-dark-outputs
+strip-off
+strip recording dark
+strip-tile 1
+wait 400
+shot strip-focus
+strip-off
+lang en
+strip outputs-game dark
+wait 400
+shot strip-lang-en
+strip-off
+lang be
+strip outputs-game dark
+wait 400
+shot strip-lang-be
+strip-off
+lang da
+strip outputs-game dark
+wait 400
+shot strip-lang-da
+strip-off
+lang de
+strip outputs-game dark
+wait 400
+shot strip-lang-de
+strip-off
+lang es
+strip outputs-game dark
+wait 400
+shot strip-lang-es
+strip-off
+lang et
+strip outputs-game dark
+wait 400
+shot strip-lang-et
+strip-off
+lang fi
+strip outputs-game dark
+wait 400
+shot strip-lang-fi
+strip-off
+lang fr
+strip outputs-game dark
+wait 400
+shot strip-lang-fr
+strip-off
+lang it
+strip outputs-game dark
+wait 400
+shot strip-lang-it
+strip-off
+lang ja
+strip outputs-game dark
+wait 400
+shot strip-lang-ja
+strip-off
+lang lt
+strip outputs-game dark
+wait 400
+shot strip-lang-lt
+strip-off
+lang lv
+strip outputs-game dark
+wait 400
+shot strip-lang-lv
+strip-off
+lang nl
+strip outputs-game dark
+wait 400
+shot strip-lang-nl
+strip-off
+lang no
+strip outputs-game dark
+wait 400
+shot strip-lang-no
+strip-off
+lang pt
+strip outputs-game dark
+wait 400
+shot strip-lang-pt
+strip-off
+lang sv
+strip outputs-game dark
+wait 400
+shot strip-lang-sv
+strip-off

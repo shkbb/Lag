@@ -1,8 +1,13 @@
 //! Mirrors ViewModels/PlayerViewModel.cs and Services/VlcEngine.cs using libmpv.
 //! Construction and synchronous controls belong on a worker, never the UI thread.
+pub mod mp4;
+#[cfg(windows)]
 pub mod native;
 pub mod render;
+#[cfg(target_os = "linux")]
+pub mod scene;
 use lag_ffi::mpv::*;
+#[cfg(windows)]
 pub use native::NativeVideoWindow;
 pub use render::MpvGlRenderer;
 use std::{
@@ -54,6 +59,7 @@ pub struct AudioTrack {
     /// Audio stream ordinal, independent of title and native track id.
     pub index: usize,
     pub id: i64,
+    pub title: String,
 }
 pub(crate) struct Handle(NonNull<mpv_handle>);
 // libmpv's client API is thread safe. Exactly one event thread calls wait_event.
@@ -110,7 +116,8 @@ impl MpvPlayer {
         });
         rx
     }
-    /// Start native-window (`wid`) engine initialization on a worker.
+    /// Start the engine Lag's pages play with on a worker. Windows: mpv draws into the native window `wid`. Linux: no
+    /// window of its own, the picture is drawn into Lag's scene (`scene::SceneVideo`).
     pub fn prewarm_native(
         wid: isize,
         callback: impl Fn(PlayerEvent) + Send + 'static,
@@ -134,6 +141,7 @@ impl MpvPlayer {
     pub fn headless(callback: impl Fn(PlayerEvent) + Send + 'static) -> Result<Self> {
         Self::create(true, callback)
     }
+    #[cfg(windows)]
     /// Player v2 native child-window backend (`vo=gpu-next`, `gpu-api=d3d11`, `hwdec=d3d11va`, `wid`).
     pub fn native(wid: isize, callback: impl Fn(PlayerEvent) + Send + 'static) -> Result<Self> {
         if wid == 0 {
@@ -151,16 +159,26 @@ impl MpvPlayer {
         }
         Self::create_with_options(&opts, callback)
     }
+    #[cfg(target_os = "linux")]
+    /// The engine for a picture inside Lag's own scene; `wid` only says which page asks.
+    pub fn native(_wid: isize, callback: impl Fn(PlayerEvent) + Send + 'static) -> Result<Self> {
+        Self::create_with_options(&scene_mpv_options(), callback)
+    }
     /// Arbitrary option set (probes/tests: e.g. `native_mpv_options` with `ao=null`).
     pub fn with_options(options: &[(&str, String)], callback: impl Fn(PlayerEvent) + Send + 'static) -> Result<Self> {
         Self::create_with_options(options, callback)
     }
     fn create(headless: bool, callback: impl Fn(PlayerEvent) + Send + 'static) -> Result<Self> {
+        #[cfg(windows)]
+        let (output, decoder) = ("wasapi", "d3d11va-copy");
+        // Linux: mpv itself picks PipeWire, PulseAudio or ALSA ("" = its default) and VAAPI, NVDEC or Vulkan
+        #[cfg(target_os = "linux")]
+        let (output, decoder) = ("", "auto-copy-safe");
         let opts = [
             ("config", "no".to_string()),
             ("vo", if headless { "null" } else { "libmpv" }.to_string()),
-            ("ao", if headless { "null" } else { "wasapi" }.to_string()),
-            ("hwdec", "d3d11va-copy".to_string()),
+            ("ao", if headless { "null" } else { output }.to_string()),
+            ("hwdec", decoder.to_string()),
             ("keep-open", "yes".to_string()),
             ("idle", "yes".to_string()),
             ("osd-level", "0".to_string()),
@@ -181,7 +199,13 @@ impl MpvPlayer {
         let handle =
             Arc::new(Handle(NonNull::new(unsafe { mpv_create() }).ok_or_else(|| Error("mpv_create failed".into()))?));
         for (key, value) in options {
-            handle.option(key, value)?;
+            match handle.option(key, value) {
+                // without these there is no player; the rest is taste, and an older mpv (0.37 in Ubuntu 24.04) does
+                // not know all of it
+                Err(e) if ["vo", "wid", "ao", "idle"].contains(key) => return Err(e),
+                Err(e) => log::info!("[MpvEngine] this mpv does not take {key}={value}: {e}"),
+                Ok(()) => {}
+            }
         }
         check(unsafe { mpv_initialize(handle.raw()) })?;
         for (id, name, format) in [
@@ -224,7 +248,11 @@ impl MpvPlayer {
                             }
                             MPV_EVENT_FILE_LOADED => {
                                 video_retry = false;
-                                callback(PlayerEvent::AudioTracks(audio_tracks(&h)));
+                                let mut tracks=audio_tracks(&h);
+                                if (3..=4).contains(&tracks.len()) && tracks.last().is_some_and(|t|t.title.is_empty()) {
+                                    if let Ok(path)=h.property("path"){mp4_names(&path,&mut tracks);}
+                                }
+                                callback(PlayerEvent::AudioTracks(tracks));
                                 Some(PlayerEvent::FileLoaded)
                             }
                             MPV_EVENT_VIDEO_RECONFIG => {
@@ -364,7 +392,7 @@ impl MpvPlayer {
     pub fn audio_tracks(&self) -> Vec<AudioTrack> {
         audio_tracks(&self.handle)
     }
-    /// Recording order: 0=mixed, 1=system, 2=microphone. Never guess from absent MP4 titles.
+    /// Recording order starts with the mix, followed by the available source tracks. Never guess from absent MP4 titles.
     pub fn select_audio_track(&self, index: usize) -> Result<()> {
         let track = self
             .audio_tracks()
@@ -392,6 +420,19 @@ impl MpvPlayer {
         self.command(&["set", "interpolation", if slow { "yes" } else { "no" }])
     }
 }
+/// MP4 hdlr names are not always exposed as mpv track titles. Read just the
+/// local MOV header once at load, never during seeking or track selection.
+fn mp4_names(path: &str, tracks: &mut [AudioTrack]) {
+    let file = std::path::Path::new(path);
+    if !file.is_absolute() || !file.extension().is_some_and(|x| x.eq_ignore_ascii_case("mp4")) {
+        return;
+    }
+    for (track, name) in tracks.iter_mut().zip(mp4::sound_track_names(file)) {
+        if track.title.is_empty() {
+            track.title = name;
+        }
+    }
+}
 fn audio_tracks(handle: &Handle) -> Vec<AudioTrack> {
     let count: usize = handle.property("track-list/count").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
     let mut tracks = Vec::new();
@@ -401,7 +442,11 @@ fn audio_tracks(handle: &Handle) -> Vec<AudioTrack> {
                 .property(&format!("track-list/{i}/id"))
                 .and_then(|s| s.parse().map_err(|_| Error("invalid track id".into())))
             {
-                tracks.push(AudioTrack { index: tracks.len(), id });
+                tracks.push(AudioTrack {
+                    index: tracks.len(),
+                    id,
+                    title: handle.property(&format!("track-list/{i}/title")).unwrap_or_default(),
+                });
             }
         }
     }
@@ -425,6 +470,48 @@ fn native_frame_ready(vo: &str, width: u32, height: u32) -> bool {
     !matches!(vo, "" | "null" | "no") && width > 0 && height > 0
 }
 
+/// Hardware decoding that keeps the frames on the graphics card, and one that brings them back to memory (filters).
+#[cfg(windows)]
+pub const HWDEC: [&str; 2] = ["d3d11va", "d3d11va-copy"];
+#[cfg(target_os = "linux")]
+pub const HWDEC: [&str; 2] = ["auto-safe", "auto-copy-safe"];
+
+#[cfg(target_os = "linux")]
+/// The same picture and sound as `native_mpv_options`, drawn through the render API.
+pub fn scene_mpv_options() -> Vec<(&'static str, String)> {
+    let mut options: Vec<(&'static str, String)> = [
+        ("config", "no"),
+        ("vo", "libmpv"),
+        ("hwdec", HWDEC[0]),
+        ("hwdec-codecs", "all"),
+        ("profile", "high-quality"),
+        ("scale", "lanczos"),
+        ("video-sync", "audio"),
+        ("interpolation", "no"),
+        ("tscale", "oversample"),
+        ("keep-open", "yes"),
+        ("idle", "yes"),
+        ("osc", "no"),
+        ("osd-level", "0"),
+        ("input-default-bindings", "no"),
+        ("input-vo-keyboard", "no"),
+        ("input-terminal", "no"),
+        ("terminal", "no"),
+        ("background", "color"),
+        ("background-color", "#000000"),
+        ("volume", "80"),
+        ("pause", "yes"),
+    ]
+    .map(|(k, v)| (k, v.to_string()))
+    .into();
+    // self-checks never play a sound: LAG_AO=null (mpv itself picks PipeWire, PulseAudio or ALSA)
+    if let Ok(output) = std::env::var("LAG_AO") {
+        options.push(("ao", output));
+    }
+    options
+}
+
+#[cfg(windows)]
 /// Native child-window playback options (see docs/PLAYER_DESIGN.md).
 pub fn native_mpv_options(wid: isize) -> Vec<(&'static str, String)> {
     vec![
@@ -478,6 +565,7 @@ mod tests {
         assert!(native_frame_ready("direct3d", 1920, 1080));
     }
 
+    #[cfg(windows)]
     #[test]
     fn native_options_are_accepted_by_libmpv() {
         let handle = Handle(NonNull::new(unsafe { mpv_create() }).expect("mpv_create"));

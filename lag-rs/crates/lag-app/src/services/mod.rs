@@ -1,10 +1,13 @@
 //! Background services (recorder = lag_capture engine adapter, ...). Owned by the shell package.
-pub mod clip_merge;
-pub mod cloud;
-pub mod ffmpeg;
-pub mod recorder;
-pub mod screenshot;
-pub mod sound;
+pub use lag_service::{clip_merge, cloud, ffmpeg, recorder, screenshot};
+pub mod sound {
+    pub fn play(file: &'static str) {
+        // never a sound from the tests
+        if !cfg!(test) {
+            lag_service::sound::play(file);
+        }
+    }
+}
 
 // These files belong to shell-A; shell/mod.rs is owned by shell-B. Export them here until shell-B
 // declares/re-exports them itself. No duplicate service instances: ToastService is UI-thread local.

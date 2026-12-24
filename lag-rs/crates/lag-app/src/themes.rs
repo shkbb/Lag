@@ -87,9 +87,9 @@ fn app() -> String {
     "app.slint".into()
 }
 
-/// `%APPDATA%\Lag\themes`.
+/// `%APPDATA%\Lag\themes`, on Linux `~/.config/Lag/themes`.
 pub fn user_dir() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("Lag").join("themes"))
+    lag_core::hardware::config_dir().map(|d| d.join("Lag").join("themes"))
 }
 
 fn builtin() -> ThemeInfo {
@@ -394,9 +394,7 @@ pub fn activate(id: &str) -> Result<Duration, String> {
     ui_twin::load_builtin()?;
     let id = if id.is_empty() { BUILTIN } else { id };
     // Shift held while Lag starts: Lag's own interface for this run (a theme that hides everything)
-    let shift = unsafe {
-        windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(windows::Win32::UI::Input::KeyboardAndMouse::VK_SHIFT.0 as i32)
-    } < 0;
+    let shift = crate::system::safe_start();
     if shift && id != BUILTIN {
         log::info!("[Theme] Shift held at start: Lag's own interface instead of \"{id}\"");
         ACTIVE.with(|a| *a.borrow_mut() = (BUILTIN.to_owned(), None));
@@ -484,17 +482,7 @@ fn remove_stale_builds() {
         if pid == std::process::id() {
             continue;
         }
-        let alive = unsafe {
-            use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-            match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
-                Ok(h) => {
-                    let _ = windows::Win32::Foundation::CloseHandle(h);
-                    true
-                }
-                Err(_) => false,
-            }
-        };
-        if !alive {
+        if !crate::system::process_alive(pid) {
             let _ = std::fs::remove_dir_all(e.path());
         }
     }
@@ -648,7 +636,7 @@ pub fn convert(theme: &ThemeInfo) -> Result<ThemeInfo, String> {
         return Err(format!("{} already exists", file.display()));
     }
     write_file(&file, &tf)?;
-    to_recycle_bin(&theme.dir)?;
+    crate::system::to_recycle_bin(&theme.dir)?;
     read(&file)
 }
 
@@ -657,32 +645,13 @@ pub fn remove(theme: &ThemeInfo) -> Result<(), String> {
     if theme.builtin {
         return Err(tr("Theme_ErrDeleteBuiltin").to_owned());
     }
-    to_recycle_bin(theme.location())
-}
-
-/// The Recycle Bin on Windows (a Linux build uses the freedesktop trash: docs/spec/themes.md, parity).
-fn to_recycle_bin(path: &Path) -> Result<(), String> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_SILENT, FO_DELETE, SHFILEOPSTRUCTW};
-    // a double-NUL-terminated list of one path
-    let from: Vec<u16> = path.as_os_str().encode_wide().chain([0, 0]).collect();
-    let mut op = SHFILEOPSTRUCTW {
-        wFunc: FO_DELETE,
-        pFrom: windows::core::PCWSTR(from.as_ptr()),
-        fFlags: (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_NOERRORUI).0 as u16,
-        ..Default::default()
-    };
-    let r = unsafe { SHFileOperationW(&mut op) };
-    if r != 0 || op.fAnyOperationsAborted.as_bool() || path.exists() {
-        return Err(format!("{} ({r})", path.display()));
-    }
-    Ok(())
+    crate::system::to_recycle_bin(theme.location())
 }
 
 /// Installs a theme file into the themes folder as one `.lag`: a `.lag` (checked first), or a `.lagtheme` zip made
 /// before 2.2 (converted). Never over an installed theme: the same file twice is two themes (`name-2`). Returns it.
 pub fn import(file: &Path) -> Result<ThemeInfo, String> {
-    let root = user_dir().ok_or("no %APPDATA%")?;
+    let root = user_dir().ok_or("no settings folder")?;
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
     let id: String = stem.chars().map(|c| if c.is_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect();
@@ -824,7 +793,7 @@ mod tests {
         ui_twin::load_builtin().unwrap();
         apply_dir(t.location()).unwrap();
         let windows = rt::loaded();
-        for w in ["AppWindow", "ToastWindow", "StatsHud", "TrayMenuWindow"] {
+        for w in ["AppWindow", "ToastWindow", "StatsHud", "GameStripWindow", "TrayMenuWindow"] {
             assert!(windows.iter().any(|x| x == w), "{w}");
         }
         let _ = std::fs::remove_dir_all(root);

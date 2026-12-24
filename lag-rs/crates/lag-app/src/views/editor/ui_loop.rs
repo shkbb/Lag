@@ -73,23 +73,22 @@ pub(super) fn run(
         was_visible = visible;
 
         // native video surface: created the first time the editor page is on screen with a real window
-        // (headless checks have no HWND and keep the in-scene preview)
+        // (headless checks have none and keep the in-scene preview)
         if visible && host.borrow().is_none() && !host_failed.get() {
-            if let Some(hwnd) = crate::shell::nofocus::hwnd(ui.window()) {
-                match super::native::EditorHost::new(&ui, hwnd) {
-                    Ok(h) => {
-                        if let Some(start) = start_worker.take() {
-                            start();
-                        }
-                        let _ = s.commands.send(MpvCommand::InitNative(h.wid()));
-                        vm.set_native_video(true);
-                        *host.borrow_mut() = Some(h);
-                        super::native::set_resync(Some(resync.clone()));
+            match super::native::EditorHost::new(&ui) {
+                Ok(None) => {}
+                Ok(Some(h)) => {
+                    if let Some(start) = start_worker.take() {
+                        start();
                     }
-                    Err(e) => {
-                        host_failed.set(true);
-                        log::error!("[Editor] native video surface failed: {e}");
-                    }
+                    let _ = s.commands.send(MpvCommand::InitNative(h.wid()));
+                    vm.set_native_video(super::native::NATIVE);
+                    *host.borrow_mut() = Some(h);
+                    super::native::set_resync(Some(resync.clone()));
+                }
+                Err(e) => {
+                    host_failed.set(true);
+                    log::error!("[Editor] native video surface failed: {e}");
                 }
             }
         }

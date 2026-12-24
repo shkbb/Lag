@@ -1,5 +1,5 @@
 //! The real HTTP transport: WinHTTP, like the updater (native TLS, system proxy, no C/C++ build dependency).
-use crate::http::{Body, HttpClient, Request, Response};
+use crate::http::{deliver, Body, HttpClient, Request, Response};
 use std::io::{self, Write};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Networking::WinHttp::*;
@@ -173,6 +173,7 @@ impl HttpClient for WinHttp {
 
             let ok = (200..300).contains(&status);
             let mut error_body = Vec::new();
+            let mut received = 0u64;
             let mut buffer = vec![0u8; 256 * 1024];
             loop {
                 let mut read = 0u32;
@@ -181,13 +182,24 @@ impl HttpClient for WinHttp {
                 if read == 0 {
                     break;
                 }
+                received += read as u64;
                 if ok {
-                    sink.write_all(&buffer[..read as usize])?;
+                    deliver(sink, &buffer[..read as usize])?;
                 } else if error_body.len() < 64 * 1024 {
                     error_body.extend_from_slice(&buffer[..read as usize]);
                 }
             }
-            Ok(Response { status: status as u16, headers, error_body })
+            let response = Response { status: status as u16, headers, error_body };
+            // WinHTTP takes a connection that broke in the middle for the end of the body: without this check half a
+            // clip was saved as a whole one
+            let promised = response.header("content-length").and_then(|l| l.parse::<u64>().ok());
+            if let Some(promised) = promised.filter(|&p| received < p) {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    format!("the connection broke after {received} of {promised} bytes"),
+                ));
+            }
+            Ok(response)
         }
     }
 }

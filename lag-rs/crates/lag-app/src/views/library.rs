@@ -23,11 +23,13 @@ mod layout;
 mod os;
 mod scan;
 mod state;
-mod storage;
+use lag_service::library::storage;
 #[cfg(test)]
 mod tests;
 mod thumbnails;
 
+pub(crate) use clip::resolve_library_dir;
+pub(crate) use os::date_text;
 use clip::*;
 use os::*;
 use state::*;
@@ -130,7 +132,7 @@ pub fn init(ui: &crate::AppWindow, ctx: &Rc<AppCtx>) {
         let ctx = Rc::clone(ctx);
         vm.on_open_library_folder(move || {
             let dir = resolve_library_dir(&ctx.settings());
-            open_folder_shell(&dir);
+            crate::system::open_folder(&dir);
         });
     }
 
@@ -282,7 +284,10 @@ pub fn init(ui: &crate::AppWindow, ctx: &Rc<AppCtx>) {
             }
             if path_changed || quota_changed {
                 LibraryState::start_refresh(&st);
-            } else if lang_changed {
+            }
+            // Not "else": the first change of a fresh Lag also writes down the library's folder, and a scan that finds
+            // the same clips draws nothing anew.
+            if lang_changed {
                 let mut guard = st.borrow_mut();
                 guard.rebuild_view(&ui);
                 guard.notify_selection_changed(&ui);

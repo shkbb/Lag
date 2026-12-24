@@ -55,6 +55,12 @@ fn spin_on<F: std::future::Future>(f: F) -> F::Output {
     }
 }
 
+#[cfg(target_os = "linux")]
+fn working_set_mb() -> f64 {
+    let pages = std::fs::read_to_string("/proc/self/statm").unwrap_or_default();
+    pages.split(' ').nth(1).and_then(|n| n.parse::<f64>().ok()).unwrap_or(0.0) * 4096.0 / 1_048_576.0
+}
+#[cfg(windows)]
 fn working_set_mb() -> f64 {
     use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
     use windows::Win32::System::Threading::GetCurrentProcess;

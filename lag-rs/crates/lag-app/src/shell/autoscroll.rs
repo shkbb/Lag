@@ -285,8 +285,10 @@ fn track_frame(state: slint::RenderingState, page: &str) {
 pub fn install(ui: &AppWindow, state: std::rc::Rc<State>) {
     let frames = std::cell::RefCell::new(Frames::default());
     let weak = ui.as_weak();
-    let result = ui.window().set_rendering_notifier(move |rendering, _| {
+    let result = ui.window().set_rendering_notifier(move |rendering, _api| {
         let Some(ui) = weak.upgrade() else { return };
+        #[cfg(target_os = "linux")]
+        crate::views::video::on_render(&ui, &rendering, _api);
         let page = format!("{:?}", ui.global::<crate::MainVM>().get_current_page()).to_lowercase();
         track_frame(rendering.clone(), &page);
         let g = ui.global::<AutoScroll>();
@@ -344,19 +346,9 @@ fn log_run(gaps: &[f32]) {
 
 /// The cursor in the window's logical coordinates (may be outside it).
 fn cursor_in_window(ui: &AppWindow) -> Option<(f32, f32)> {
-    use windows::Win32::Foundation::POINT;
-    use windows::Win32::Graphics::Gdi::ScreenToClient;
-    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
-    let hwnd = crate::shell::nofocus::hwnd(ui.window())?;
-    let mut p = POINT::default();
-    unsafe {
-        GetCursorPos(&mut p).ok()?;
-        if !ScreenToClient(hwnd, &mut p).as_bool() {
-            return None;
-        }
-    }
+    let (x, y) = crate::shell::nofocus::pointer_in(ui.window())?;
     let scale = ui.window().scale_factor().max(0.01);
-    Some((p.x as f32 / scale, p.y as f32 / scale))
+    Some((x as f32 / scale, y as f32 / scale))
 }
 
 #[cfg(test)]

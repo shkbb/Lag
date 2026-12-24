@@ -40,7 +40,7 @@ pub(super) fn run(
                 let mut settings = c.settings();
                 normalize(&mut settings, &h);
                 st.custom_fps = !fps_options(
-                    h.monitors.get(monitor_index(&h.monitors, &settings)).map_or(0, |m| m.refresh_rate as i32),
+                    super::screens::recorded(&h.monitors, &settings).map_or(0, |r| r.0),
                 )
                 .contains(&settings.frame_rate);
                 st.custom_bitrate =
@@ -114,9 +114,7 @@ pub(super) fn run(
             devices_pending = true;
             let sender = devices_send.clone();
             std::thread::spawn(move || {
-                let mut out = vec![MicrophoneInfo { id: String::new(), name: tr("Option_DefaultDevice") }];
-                out.extend(hardware::get_output_devices());
-                let _ = sender.send((hardware::get_microphones(), out));
+                let _ = sender.send((microphones(), outputs()));
             });
         }
         if let Ok((mics, outputs)) = devices_recv.try_recv() {

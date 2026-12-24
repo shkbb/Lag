@@ -1,6 +1,7 @@
 import { Theme } from "../theme/tokens.slint";
-import { MaterialIcon } from "../theme/icons.slint";
+import { MaterialIcon, Icons } from "../theme/icons.slint";
 import { RecommendedBadge } from "badges.slint";
+import { BlinkClock } from "blink.slint";
 
 // Ported from Components.axaml:12-18 (Border.rcard)
 export component RCard inherits Rectangle {
@@ -134,7 +135,8 @@ export component PresetCard {
 
 // Ported from SettingsView.axaml:56-60, 206-214 (Border.hint)
 export component HintBanner {
-    in property <string> icon-text: "💡";
+    // drawn, not the emoji: not every Linux has a font with those
+    in property <image> icon: Icons.lightbulb;
     in property <string> text;
 
     Rectangle {
@@ -149,10 +151,10 @@ export component HintBanner {
             padding-bottom: 11px;
             spacing: 9px;
 
-            Text {
-                text: root.icon-text;
-                font-size: Theme.font-size-row;
-                vertical-alignment: center;
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 0;
+                MaterialIcon { source: root.icon; size: 18px; tint: Theme.pending-warning; }
             }
 
             Text {
@@ -285,7 +287,43 @@ export component ToastCard {
         border-radius: Theme.rad-toast;
         background: Theme.toast-bg;
         border-width: 1px;
-        border-color: Theme.popup-border-brush;
+        border-color: Theme.mode == "winter" ? #7CC8FF55 : Theme.popup-border-brush;
+
+        // Winter: the same mountains and still snow as on the strip over a game. They stay clear of the round corners,
+        // which the software renderer (Linux) does not cut to shape.
+        if Theme.mode == "winter": Rectangle {
+            x: Theme.rad-toast; y: 1px;
+            width: parent.width - 2 * Theme.rad-toast;
+            height: parent.height - 2px;
+            clip: true;
+            Image {
+                width: parent.width;
+                height: self.width * 9 / 16;
+                y: parent.height - self.height * 0.70;
+                source: @image-url("../theme/winter-backdrop.jpg");
+                opacity: 0.5;
+            }
+            // the text stays readable: the picture comes in from the right
+            Rectangle {
+                x: 0px;
+                width: parent.width * 0.75;
+                background: @linear-gradient(90deg, #132435 0%, #132435CC 45%, #13243500 100%);
+            }
+            Rectangle {
+                x: parent.width - self.width;
+                width: 24px;
+                background: @linear-gradient(270deg, #132435, #13243500);
+            }
+            for i in 9: Rectangle {
+                x: parent.width * mod(i * 0.618034 + 0.13, 1);
+                y: parent.height * mod(i * 0.381966 + 0.11, 1);
+                width: 1.5px + 0.75px * mod(i * 7, 3);
+                height: self.width;
+                border-radius: self.width / 2;
+                background: #EAF7FF;
+                opacity: 0.22 + 0.12 * mod(i * 5, 3);
+            }
+        }
 
         HorizontalLayout {
             padding-left: 16px;
@@ -384,7 +422,7 @@ export component StatusPill {
                     height: 8px;
                     border-radius: 4px;
                     background: root.recording ? Theme.rec-dot : Theme.status-idle;
-                    opacity: root.recording ? (0.3 + 0.7 * (0.5 + 0.5 * cos(360deg * mod(animation-tick() / Theme.dur-rec-dot, 1)))) : 1.0;
+                    opacity: root.recording ? BlinkClock.level(Theme.dur-rec-dot, 0.3) : 1.0;
                 }
             }
 
